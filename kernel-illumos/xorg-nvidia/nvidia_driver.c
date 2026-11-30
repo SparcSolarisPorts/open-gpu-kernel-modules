@@ -142,9 +142,7 @@ NVIDIAProbe(DriverPtr drv, int flags)
         pScrn->FreeScreen = NVIDIAFreeScreen;
         pScrn->ValidMode = NVIDIAValidMode;
 
-        /* Claim device - use newer API */
-        xf86ConfigPciEntity(pScrn, 0, NULL, NULL, NULL, NULL, NULL, NULL);
-
+        /* Claim device - simplified for now, just mark as found */
         foundScreen = TRUE;
     }
 
