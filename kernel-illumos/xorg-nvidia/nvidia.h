@@ -1,0 +1,89 @@
+/*
+ * nvidia.h - NVIDIA X driver for Solaris SPARC
+ *
+ * This driver talks directly to /dev/nvidia-modeset (NVKMS) to drive
+ * the display, bypassing DRM/KMS.
+ */
+
+#ifndef _NVIDIA_H_
+#define _NVIDIA_H_
+
+#include "xorg-server.h"
+#include "xf86.h"
+#include "xf86str.h"
+#include "xf86Crtc.h"
+
+#include <nvtypes.h>
+#include "nvkms-api.h"
+#include "nvkms-ioctl.h"
+
+/* Driver name */
+#define NVIDIA_DRIVER_NAME "nvidia"
+#define NVIDIA_NAME        "NVIDIA"
+#define NVIDIA_VERSION     1000
+
+/* Private data structures */
+typedef struct {
+    /* Device handles */
+    int fd;                          /* /dev/nvidia-modeset fd */
+    int gpu_fd;                      /* /dev/nvidia0 fd */
+
+    /* NVKMS handles */
+    NvKmsDeviceHandle device_handle;
+    NvKmsDispHandle disp_handle;
+
+    /* Display info */
+    int num_heads;
+    int num_connectors;
+    NvU32 boot_dpys;
+
+    /* Framebuffer */
+    void *fb;
+    size_t fb_size;
+    int fb_width;
+    int fb_height;
+    int fb_pitch;
+
+    /* Current mode */
+    DisplayModePtr current_mode;
+
+    /* Options */
+    OptionInfoPtr options;
+
+    /* Close screen hook */
+    CloseScreenProcPtr CloseScreen;
+
+} NVIDIARec, *NVIDIAPtr;
+
+#define NVIDIAP(p) ((NVIDIAPtr)((p)->driverPrivate))
+
+/* Function prototypes */
+
+/* nvidia_driver.c */
+Bool NVIDIAPreInit(ScrnInfoPtr pScrn, int flags);
+Bool NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv);
+Bool NVIDIASwitchMode(ScrnInfoPtr pScrn, DisplayModePtr mode);
+void NVIDIAAdjustFrame(ScrnInfoPtr pScrn, int x, int y);
+Bool NVIDIAEnterVT(ScrnInfoPtr pScrn);
+void NVIDIALeaveVT(ScrnInfoPtr pScrn);
+void NVIDIAFreeScreen(ScrnInfoPtr pScrn);
+ModeStatus NVIDIAValidMode(ScrnInfoPtr pScrn, DisplayModePtr mode, Bool verbose, int flags);
+
+/* nvidia_screen.c */
+Bool NVIDIAMapFramebuffer(ScrnInfoPtr pScrn);
+void NVIDIAUnmapFramebuffer(ScrnInfoPtr pScrn);
+
+/* nvidia_mode.c */
+Bool NVIDIAModeInit(ScrnInfoPtr pScrn, DisplayModePtr mode);
+void NVIDIAModeSave(ScrnInfoPtr pScrn);
+void NVIDIAModeRestore(ScrnInfoPtr pScrn);
+
+/* nvidia_nvkms.c */
+Bool NVIDIAOpenNVKMS(NVIDIAPtr pNv);
+void NVIDIACloseNVKMS(NVIDIAPtr pNv);
+Bool NVIDIAAllocDevice(NVIDIAPtr pNv);
+Bool NVIDIAQueryDisp(NVIDIAPtr pNv);
+Bool NVIDIAGrabOwnership(NVIDIAPtr pNv);
+void NVIDIAReleaseOwnership(NVIDIAPtr pNv);
+
+#endif /* _NVIDIA_H_ */

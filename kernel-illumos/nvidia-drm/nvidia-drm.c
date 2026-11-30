@@ -295,10 +295,10 @@ nvidia_drm_version(nvidia_drm_device_t *nv_dev, intptr_t arg, int mode)
         return (EFAULT);
     }
 
-    /* Calculate actual lengths (avoid size_t) */
-    name_len = sizeof(name) - 1;
-    date_len = sizeof(date) - 1;
-    desc_len = sizeof(desc) - 1;
+    /* Calculate actual lengths (include null terminators) */
+    name_len = sizeof(name);
+    date_len = sizeof(date);
+    desc_len = sizeof(desc);
 
     /* Copy name string to user buffer if provided */
     if (user_ver.name != NULL && user_ver.name_len > 0) {
@@ -331,9 +331,9 @@ nvidia_drm_version(nvidia_drm_device_t *nv_dev, intptr_t arg, int mode)
     user_ver.version_major = 1;
     user_ver.version_minor = 0;
     user_ver.version_patchlevel = 0;
-    user_ver.name_len = name_len;
-    user_ver.date_len = date_len;
-    user_ver.desc_len = desc_len;
+    user_ver.name_len = name_len - 1;  /* Don't count null terminator */
+    user_ver.date_len = date_len - 1;
+    user_ver.desc_len = desc_len - 1;
 
     /* Copy back the updated structure */
     if (ddi_copyout(&user_ver, (void *)arg, sizeof(user_ver), mode) != 0) {
