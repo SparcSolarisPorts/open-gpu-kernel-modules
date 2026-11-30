@@ -129,9 +129,6 @@ NVIDIAProbe(DriverPtr drv, int flags)
             continue;
         }
 
-        /* Link to the device section - this is critical! */
-        xf86AddDeviceToConfigure(NVIDIA_DRIVER_NAME, devSections[i], i);
-
         /* Set up function pointers */
         pScrn->driverVersion = NVIDIA_VERSION;
         pScrn->driverName = NVIDIA_DRIVER_NAME;
