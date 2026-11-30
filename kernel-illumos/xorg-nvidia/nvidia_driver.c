@@ -105,24 +105,51 @@ NVIDIAAvailableOptions(int chipid, int busid)
 
 /*
  * Probe - detect NVIDIA GPU
- *
- * For the old probe method, just return TRUE to indicate
- * the driver is available. X will handle screen allocation.
  */
 static Bool
 NVIDIAProbe(DriverPtr drv, int flags)
 {
-    int numDevSections;
+    int i, numDevSections;
     GDevPtr *devSections;
+    Bool foundScreen = FALSE;
 
-    /* Check if we have any matching device sections */
-    if ((numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections)) <= 0)
+    /* For old probe method, we must create screens here */
+    if ((numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections)) <= 0) {
         return FALSE;
+    }
+
+    for (i = 0; i < numDevSections; i++) {
+        ScrnInfoPtr pScrn;
+
+        /* Allocate a screen */
+        if ((pScrn = xf86AllocateScreen(drv, 0)) == NULL) {
+            continue;
+        }
+
+        /* Set up function pointers */
+        pScrn->driverVersion = NVIDIA_VERSION;
+        pScrn->driverName = NVIDIA_DRIVER_NAME;
+        pScrn->name = NVIDIA_NAME;
+        pScrn->Probe = NVIDIAProbe;
+        pScrn->PreInit = NVIDIAPreInit;
+        pScrn->ScreenInit = NVIDIAScreenInit;
+        pScrn->SwitchMode = NVIDIASwitchMode;
+        pScrn->AdjustFrame = NVIDIAAdjustFrame;
+        pScrn->EnterVT = NVIDIAEnterVT;
+        pScrn->LeaveVT = NVIDIALeaveVT;
+        pScrn->FreeScreen = NVIDIAFreeScreen;
+        pScrn->ValidMode = NVIDIAValidMode;
+
+        foundScreen = TRUE;
+    }
 
     free(devSections);
 
-    xf86Msg(X_INFO, "NVIDIA: GPU probe successful\n");
-    return TRUE;
+    if (foundScreen) {
+        xf86Msg(X_INFO, "NVIDIA: GPU probe successful\n");
+    }
+
+    return foundScreen;
 }
 
 /*
