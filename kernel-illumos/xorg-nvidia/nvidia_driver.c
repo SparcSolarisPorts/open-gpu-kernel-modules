@@ -131,9 +131,6 @@ NVIDIAProbe(DriverPtr drv, int flags)
         /* Associate with device section */
         pScrn->driverPrivate = NULL;
 
-        /* Configure the device section */
-        xf86AddEntityToScreen(pScrn, 0);
-
         /* Fill in screen info */
         pScrn->driverVersion = NVIDIA_VERSION;
         pScrn->driverName = NVIDIA_DRIVER_NAME;
