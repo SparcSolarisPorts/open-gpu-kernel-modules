@@ -4,6 +4,8 @@
 
 #include "nvidia.h"
 #include "xf86Module.h"
+#include "xf86Pci.h"
+#include <pciaccess.h>
 
 /* Define NVIDIA PCI vendor ID locally */
 #define PCI_VENDOR_NVIDIA 0x10DE
@@ -31,9 +33,16 @@ _X_EXPORT XF86ModuleData nvidiaModuleData = {
     NULL
 };
 
-/* PCI IDs we support */
+/*
+ * PCI IDs we support: any NVIDIA display-class function.  The class mask
+ * keeps us off the HDMI audio function (class 0x0403) that shares the slot.
+ * 0x030000 = VGA compatible controller, 0x030200 = 3D controller.
+ */
 static const struct pci_id_match nvidia_device_match[] = {
-    { PCI_VENDOR_NVIDIA, PCI_MATCH_ANY, PCI_MATCH_ANY, PCI_MATCH_ANY, 0, 0, 0 },
+    { PCI_VENDOR_NVIDIA, PCI_MATCH_ANY, PCI_MATCH_ANY, PCI_MATCH_ANY,
+      0x00030000, 0x00ffff00, 0 },
+    { PCI_VENDOR_NVIDIA, PCI_MATCH_ANY, PCI_MATCH_ANY, PCI_MATCH_ANY,
+      0x00030200, 0x00ffff00, 0 },
     { 0, 0, 0, 0, 0, 0, 0 }
 };
 
@@ -51,20 +60,28 @@ static const OptionInfoRec NVIDIAOptions[] = {
 
 /* Forward declarations */
 static Bool NVIDIAProbe(DriverPtr drv, int flags);
+static Bool NVIDIAPciProbe(DriverPtr drv, int entity_num,
+                           struct pci_device *dev, intptr_t match_data);
 static const OptionInfoRec *NVIDIAAvailableOptions(int chipid, int busid);
 static void NVIDIAIdentify(int flags);
 
-/* Driver record */
+/*
+ * Driver record.  Field order (xorg 1.21): driverVersion, driverName,
+ * Identify, Probe, AvailableOptions, module, refCount, driverFunc,
+ * supported_devices, PciProbe, platformProbe.
+ */
 _X_EXPORT DriverRec NVIDIA = {
     NVIDIA_VERSION,
     NVIDIA_DRIVER_NAME,
     NVIDIAIdentify,
     NVIDIAProbe,
     NVIDIAAvailableOptions,
-    NULL,
-    0,
-    NULL,
-    nvidia_device_match
+    NULL,                   /* module (set by xf86AddDriver) */
+    0,                      /* refCount */
+    NULL,                   /* driverFunc */
+    nvidia_device_match,    /* supported_devices */
+    NVIDIAPciProbe,         /* PciProbe */
+    NULL                    /* platformProbe */
 };
 
 /*
@@ -104,55 +121,57 @@ NVIDIAAvailableOptions(int chipid, int busid)
 }
 
 /*
- * Probe - detect NVIDIA GPU
+ * Probe - legacy entry point.
  *
- * Simplified: just create a screen for each device section
- * and let PreInit validate it.
+ * Screens must be bound to a PCI entity, which only PciProbe can do.  The
+ * old version of this function allocated screens with no entity, so the
+ * server deleted them ("Screen 0 deleted because of no matching config
+ * section").  xf86CallDriverProbe() calls this only if PciProbe found
+ * nothing, so claim nothing here.
  */
 static Bool
 NVIDIAProbe(DriverPtr drv, int flags)
 {
-    int i, numDevSections;
-    GDevPtr *devSections;
-    Bool foundScreen = FALSE;
+    return FALSE;
+}
 
-    /* For old probe method, we must create screens here */
-    if ((numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections)) <= 0) {
+/*
+ * PciProbe - called once per PCI function that matches
+ * nvidia_device_match and the xorg.conf Device section's BusID.
+ * Same shape as xf86-video-mga / xf86-video-nouveau.
+ */
+static Bool
+NVIDIAPciProbe(DriverPtr drv, int entity_num, struct pci_device *dev,
+               intptr_t match_data)
+{
+    ScrnInfoPtr pScrn;
+
+    xf86Msg(X_INFO, "NVIDIA: PciProbe %04x:%04x domain %u bus %u dev %u func %u\n",
+            dev->vendor_id, dev->device_id, (unsigned)dev->domain,
+            (unsigned)dev->bus, (unsigned)dev->dev, (unsigned)dev->func);
+
+    pScrn = xf86ConfigPciEntity(NULL, 0, entity_num, NULL,
+                                NULL, NULL, NULL, NULL, NULL);
+    if (pScrn == NULL) {
+        xf86Msg(X_ERROR, "NVIDIA: xf86ConfigPciEntity failed\n");
         return FALSE;
     }
 
-    for (i = 0; i < numDevSections; i++) {
-        ScrnInfoPtr pScrn;
+    pScrn->driverVersion = NVIDIA_VERSION;
+    pScrn->driverName    = NVIDIA_DRIVER_NAME;
+    pScrn->name          = NVIDIA_NAME;
+    pScrn->Probe         = NVIDIAProbe;
+    pScrn->PreInit       = NVIDIAPreInit;
+    pScrn->ScreenInit    = NVIDIAScreenInit;
+    pScrn->SwitchMode    = NVIDIASwitchMode;
+    pScrn->AdjustFrame   = NVIDIAAdjustFrame;
+    pScrn->EnterVT       = NVIDIAEnterVT;
+    pScrn->LeaveVT       = NVIDIALeaveVT;
+    pScrn->FreeScreen    = NVIDIAFreeScreen;
+    pScrn->ValidMode     = NVIDIAValidMode;
 
-        /* Allocate a screen and configure for this device section */
-        if ((pScrn = xf86AllocateScreen(drv, 0)) == NULL) {
-            continue;
-        }
-
-        /* Set up function pointers */
-        pScrn->driverVersion = NVIDIA_VERSION;
-        pScrn->driverName = NVIDIA_DRIVER_NAME;
-        pScrn->name = NVIDIA_NAME;
-        pScrn->Probe = NVIDIAProbe;
-        pScrn->PreInit = NVIDIAPreInit;
-        pScrn->ScreenInit = NVIDIAScreenInit;
-        pScrn->SwitchMode = NVIDIASwitchMode;
-        pScrn->AdjustFrame = NVIDIAAdjustFrame;
-        pScrn->EnterVT = NVIDIAEnterVT;
-        pScrn->LeaveVT = NVIDIALeaveVT;
-        pScrn->FreeScreen = NVIDIAFreeScreen;
-        pScrn->ValidMode = NVIDIAValidMode;
-
-        foundScreen = TRUE;
-    }
-
-    free(devSections);
-
-    if (foundScreen) {
-        xf86Msg(X_INFO, "NVIDIA: GPU probe successful\n");
-    }
-
-    return foundScreen;
+    xf86Msg(X_INFO, "NVIDIA: GPU probe successful (entity %d)\n", entity_num);
+    return TRUE;
 }
 
 /*
@@ -198,30 +217,75 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
     xf86DrvMsg(pScrn->scrnIndex, X_INFO, "Found %d heads, %d connectors\n",
                pNv->num_heads, pNv->num_connectors);
 
-    /* Set default mode - 1920x1080 for now */
-    pScrn->display->virtualX = 1920;
-    pScrn->display->virtualY = 1080;
-
     /* Set depth and bpp */
     if (!xf86SetDepthBpp(pScrn, 24, 24, 32, Support32bppFb)) {
         return FALSE;
     }
+    xf86PrintDepthBpp(pScrn);
 
-    /* Set default visual */
+    /* TrueColor channel layout and default visual */
+    {
+        rgb zeros = { 0, 0, 0 };
+        if (!xf86SetWeight(pScrn, zeros, zeros))
+            return FALSE;
+    }
     if (!xf86SetDefaultVisual(pScrn, -1)) {
         return FALSE;
     }
 
     /* Set gamma */
     {
-        Gamma gamma;
-        gamma.red = gamma.green = gamma.blue = 1.0;
+        Gamma gamma = { 0.0, 0.0, 0.0 };
         if (!xf86SetGamma(pScrn, gamma)) {
             return FALSE;
         }
     }
 
-    xf86DrvMsg(pScrn->scrnIndex, X_INFO, "PreInit complete\n");
+    /*
+     * Mode list.  There is no CRTC layer yet, so validate against the
+     * xorg.conf Monitor and Screen sections with the legacy helper.
+     */
+    {
+        ClockRangePtr clockRanges;
+        int nModes;
+
+        pScrn->monitor = pScrn->confScreen->monitor;
+
+        clockRanges = xnfcalloc(sizeof(ClockRange), 1);
+        clockRanges->next = NULL;
+        clockRanges->minClock = 25000;
+        clockRanges->maxClock = 600000;
+        clockRanges->clockIndex = -1;
+        clockRanges->interlaceAllowed = FALSE;
+        clockRanges->doubleScanAllowed = FALSE;
+
+        nModes = xf86ValidateModes(pScrn, pScrn->monitor->Modes,
+                                   pScrn->display->modes, clockRanges,
+                                   NULL, 256, 8192,
+                                   pScrn->bitsPerPixel * 32, 128, 8192,
+                                   pScrn->display->virtualX,
+                                   pScrn->display->virtualY,
+                                   0x7fffffff, LOOKUP_BEST_REFRESH);
+        free(clockRanges);
+
+        if (nModes <= 0) {
+            xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "No valid modes\n");
+            return FALSE;
+        }
+
+        xf86PruneDriverModes(pScrn);
+        pScrn->currentMode = pScrn->modes;
+        xf86PrintModes(pScrn);
+        xf86SetDpi(pScrn, 0, 0);
+    }
+
+    if (!xf86LoadSubModule(pScrn, "fb")) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Cannot load fb module\n");
+        return FALSE;
+    }
+
+    xf86DrvMsg(pScrn->scrnIndex, X_INFO, "PreInit complete: %dx%d\n",
+               pScrn->virtualX, pScrn->virtualY);
     return TRUE;
 }
 
