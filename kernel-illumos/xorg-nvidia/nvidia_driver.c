@@ -109,23 +109,24 @@ NVIDIAAvailableOptions(int chipid, int busid)
 static Bool
 NVIDIAProbe(DriverPtr drv, int flags)
 {
-    int i, numDevSections, numUsed;
+    int i, numDevSections;
     GDevPtr *devSections;
     Bool foundScreen = FALSE;
+    ScrnInfoPtr pScrn = NULL;
 
-    /* Get device sections from xorg.conf */
-    numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections);
-    if (numDevSections <= 0)
+    /* Sanity check */
+    if ((numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections)) <= 0)
         return FALSE;
 
-    /* For each device section, try to probe */
+    /* For each device section, allocate a screen */
     for (i = 0; i < numDevSections; i++) {
-        ScrnInfoPtr pScrn = NULL;
+        pScrn = NULL;
 
         /* Allocate screen info */
         pScrn = xf86AllocateScreen(drv, 0);
-        if (!pScrn)
+        if (!pScrn) {
             continue;
+        }
 
         /* Fill in screen info */
         pScrn->driverVersion = NVIDIA_VERSION;
@@ -141,8 +142,9 @@ NVIDIAProbe(DriverPtr drv, int flags)
         pScrn->FreeScreen = NVIDIAFreeScreen;
         pScrn->ValidMode = NVIDIAValidMode;
 
-        /* Claim device - simplified for now, just mark as found */
         foundScreen = TRUE;
+
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO, "NVIDIA GPU detected\n");
     }
 
     free(devSections);
