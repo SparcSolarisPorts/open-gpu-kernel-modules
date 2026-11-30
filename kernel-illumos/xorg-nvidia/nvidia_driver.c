@@ -260,6 +260,15 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
                    (void *)pScrn->monitor, (void *)pScrn->display,
                    (void *)pScrn->confScreen,
                    pScrn->monitor ? (void *)pScrn->monitor->Modes : NULL);
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                   "PreInit diag: depth=%d bpp=%d display->depth=%d "
+                   "display->modes=%p hsync=%d vrefresh=%d numClocks=%d\n",
+                   pScrn->depth, pScrn->bitsPerPixel,
+                   pScrn->display ? pScrn->display->depth : -1,
+                   pScrn->display ? (void *)pScrn->display->modes : NULL,
+                   pScrn->monitor ? pScrn->monitor->nHsync : -1,
+                   pScrn->monitor ? pScrn->monitor->nVrefresh : -1,
+                   pScrn->numClocks);
 
         clockRanges = xnfcalloc(sizeof(ClockRange), 1);
         clockRanges->next = NULL;
@@ -268,6 +277,14 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
         clockRanges->clockIndex = -1;
         clockRanges->interlaceAllowed = FALSE;
         clockRanges->doubleScanAllowed = FALSE;
+        /*
+         * The display engine has a programmable pixel clock, not a fixed
+         * clock table.  Without pScrn->progClock, X checks modes against
+         * pScrn->clock[] (empty here).
+         */
+        pScrn->progClock = TRUE;
+        clockRanges->ClockMulFactor = 1;
+        clockRanges->ClockDivFactor = 1;
 
         nModes = xf86ValidateModes(pScrn, pScrn->monitor->Modes,
                                    pScrn->display->modes, clockRanges,
