@@ -5,12 +5,13 @@ MODULE = nvidia-drm
 SRCS = nvidia-drm.c
 OBJS = $(SRCS:.c=.o)
 
-# Solaris kernel module flags
-CFLAGS = -D_KERNEL -m64 -xarch=sparcv9 -xO3 -xc99=%all -xCC -Xa -xildoff \
-         -xmemalign=8s -xspace -Wc,-xglobalstatic -xdebugformat=dwarf \
-         -xcsi -xregs=no%float -xstrconst -W0,-xdbggen=no%usedonly \
-         -Wu,-save_args -D__sun -Dsun -D__SVR4 -D__sparc -D__sparcv9 \
-         -DNVRM -DNV_UNIX
+# Use GCC
+CC = gcc
+
+# Solaris kernel module flags for GCC
+CFLAGS = -D_KERNEL -m64 -mcpu=ultrasparc3 -O2 -fno-strict-aliasing \
+         -fno-common -fno-builtin -nostdinc -D__sun -Dsun -D__SVR4 \
+         -D__sparc -D__sparcv9 -DNVRM -DNV_UNIX -D_SYSCALL32
 
 # Include paths
 INCLUDES = -I. -I.. -I/usr/include
