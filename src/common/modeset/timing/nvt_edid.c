@@ -517,6 +517,9 @@ NVT_STATUS parseEdidDetailedTimingDescriptor(NvU8 *p, NVT_TIMING *pT)
     DETAILEDTIMINGDESCRIPTOR *pDTD = (DETAILEDTIMINGDESCRIPTOR *)p;
     NvU32 dwTotalPixels;
     NvS32 hvisible, vvisible;
+    // The pixel clock is a little-endian 16-bit field; read it bytewise so
+    // the result is right on big-endian hosts and for unaligned descriptors.
+    NvU32 dtPclk = pDTD ? NVT_PVT_EDID_DTD_PCLK(pDTD) : 0;
 
     // bypass input parameter check  in the private function
 
@@ -526,8 +529,8 @@ NVT_STATUS parseEdidDetailedTimingDescriptor(NvU8 *p, NVT_TIMING *pT)
     // Here we just check first 5 bytes.
     // Release 5th byte zero check. Now we only check first 4 bytes. Some buggy EDID has
     // data in 5th byte.
-    if(pDTD && (pDTD->wDTPixelClock !=0          || pDTD->bDTHorizontalActive !=0)
-            && (pDTD->wDTPixelClock != 0x0101    || pDTD->bDTHorizontalActive != 1 ||
+    if(pDTD && (dtPclk !=0                       || pDTD->bDTHorizontalActive !=0)
+            && (dtPclk != 0x0101                 || pDTD->bDTHorizontalActive != 1 ||
                 pDTD->bDTHorizontalBlanking != 1 || pDTD->bDTHorizActiveBlank != 1))
     {
         // Note that hvisible and vvisible here correspond to the "Addressable Video" portion of the
@@ -536,7 +539,7 @@ NVT_STATUS parseEdidDetailedTimingDescriptor(NvU8 *p, NVT_TIMING *pT)
         vvisible = (pDTD->bDTVerticalActive + ((pDTD->bDTVertActiveBlank & 0xF0) << 4)) - 2 * pDTD->bDTVerticalBorder;
 
         // Sanity check since we are getting values from the monitor
-        if (hvisible <= 0 || vvisible <= 0 || pDTD->wDTPixelClock == 0)
+        if (hvisible <= 0 || vvisible <= 0 || dtPclk == 0)
         {
             if (pT)
                 pT->HVisible = 0;
@@ -562,8 +565,8 @@ NVT_STATUS parseEdidDetailedTimingDescriptor(NvU8 *p, NVT_TIMING *pT)
         pT->VSyncWidth  = (NvU16)((pDTD->bDTVerticalSync & 0x0F) + ((pDTD->bDTHorizVertSyncOverFlow & 0x03) << 4));
 
         // pixel clock
-        pT->pclk     = (NvU32)pDTD->wDTPixelClock;
-        pT->pclk1khz = (NvU32)((pDTD->wDTPixelClock << 3) + (pDTD->wDTPixelClock << 1));
+        pT->pclk     = dtPclk;
+        pT->pclk1khz = (NvU32)((dtPclk << 3) + (dtPclk << 1));
 
         // sync polarities
         if ((pDTD->bDTFlags & 0x18) == 0x18)
@@ -604,12 +607,12 @@ NVT_STATUS parseEdidDetailedTimingDescriptor(NvU8 *p, NVT_TIMING *pT)
             dwTotalPixels = (NvU32)pT->HTotal * pT->VTotal;
         }
 
-        pT->etc.rr = (NvU16)(((NvU32)pDTD->wDTPixelClock*10000+dwTotalPixels/2)/dwTotalPixels);
+        pT->etc.rr = (NvU16)(((NvU32)dtPclk*10000+dwTotalPixels/2)/dwTotalPixels);
         // Using utility call to multiply and divide to take care of overflow and truncation of large values
         // How did we arrive at 10000000? It comes from the fact that Pixel clock mentioned in EDID is in mulitples of 10KHz = 10000
         // and the refresh rate is mentioned in 0.001Hz, that is 60Hz will be represented as 60000, which brings in the factor of 1000.
         // And hence 10000 * 1000 = 10000000
-        pT->etc.rrx1k = axb_div_c(pDTD->wDTPixelClock, 10000000, dwTotalPixels);
+        pT->etc.rrx1k = axb_div_c(dtPclk, 10000000, dwTotalPixels);
         pT->etc.status = NVT_STATUS_EDID_DTD;
         NVT_SNPRINTF((char *)pT->etc.name, sizeof(pT->etc.name), "EDID-Detailed:%dx%dx%d.%03dHz%s", (int)pT->HVisible, (int)(pT->interlaced ? 2 : 1)*pT->VVisible , (int)pT->etc.rrx1k/1000, (int)pT->etc.rrx1k%1000, (pT->interlaced ? "/i" : ""));
         pT->etc.name[sizeof(pT->etc.name) - 1] = '\0';
@@ -796,7 +799,7 @@ static void parseEdidLongDisplayDescriptor(EDID_LONG_DISPLAY_DESCRIPTOR *descrip
 
                 for(i=0; i<NVT_EDID_DD_STI_NUM; i++)
                 {
-                    p->u.std_timing.descriptor[i] = pStdTiming->std_timing[i];
+                    p->u.std_timing.descriptor[i] = NVT_PVT_EDID_GET_LE16(&pStdTiming->std_timing[i]);
                 }
             }
             break;
@@ -887,8 +890,8 @@ NVT_STATUS NV_STDCALL NvTiming_ParseEDIDInfo(NvU8 *pEdid, NvU32 length, NVT_EDID
     p = (EDIDV1STRUC *) pEdid;
 
     // get the IDs
-    pInfo->manuf_id = p->wIDManufName;
-    pInfo->product_id = p->wIDProductCode;
+    pInfo->manuf_id = NVT_PVT_EDID_GET_LE16(&p->wIDManufName);
+    pInfo->product_id = NVT_PVT_EDID_GET_LE16(&p->wIDProductCode);
 
     // translate the ID into manufacturer's name
     pInfo->manuf_name[0] = 'A' + (NvU8)((pInfo->manuf_id & 0x007c) >> 2) - 1;
@@ -897,7 +900,7 @@ NVT_STATUS NV_STDCALL NvTiming_ParseEDIDInfo(NvU8 *pEdid, NvU32 length, NVT_EDID
     pInfo->manuf_name[3] = '\0';
 
     // get serial number
-    pInfo->serial_number = p->dwIDSerialNumber;
+    pInfo->serial_number = NVT_PVT_EDID_GET_LE32(&p->dwIDSerialNumber);
 
     // get the week and year
     pInfo->week = p->bWeekManuf;
@@ -999,7 +1002,7 @@ NVT_STATUS NV_STDCALL NvTiming_ParseEDIDInfo(NvU8 *pEdid, NvU32 length, NVT_EDID
     // copy standard timings
     for (i = 0; i < NVT_EDID_MAX_STANDARD_TIMINGS; i++)
     {
-        pInfo->standard_timings[i] = p->wStandardTimingID[i];
+        pInfo->standard_timings[i] = NVT_PVT_EDID_GET_LE16(&p->wStandardTimingID[i]);
     }
 
     // get the number of extensions
@@ -2144,7 +2147,7 @@ NvU32 NvTiming_EDIDValidationMask(NvU8 *pEdid, NvU32 length, NvBool bIsStrongVal
         // validate Detailed Timing Descriptors, 4 blocks
         for (i = 0; i < 4; i++)
         {
-            if (*((NvU16 *)&p->DetailedTimingDesc[i]) != 0)
+            if (NVT_PVT_EDID_GET_LE16(&p->DetailedTimingDesc[i]) != 0)
             {
                 // This block is not a Display Descriptor.
                 // It must be a valid timing definition
@@ -2198,7 +2201,7 @@ NvU32 NvTiming_EDIDValidationMask(NvU8 *pEdid, NvU32 length, NvBool bIsStrongVal
 
                     // validate DTD blocks
                     pDTD = (DETAILEDTIMINGDESCRIPTOR *)&pExt[((EIA861EXTENSION *)pExt)->offset];
-                    while ((pDTD->wDTPixelClock != 0) &&
+                    while ((NVT_PVT_EDID_DTD_PCLK(pDTD) != 0) &&
                            (((NvU8 *)pDTD - pExt + sizeof(DETAILEDTIMINGDESCRIPTOR)) < ((NvU8)sizeof(EIA861EXTENSION))))
                     {
                         if (parseEdidDetailedTimingDescriptor((NvU8 *)pDTD, NULL) != NVT_STATUS_SUCCESS)
@@ -2289,7 +2292,7 @@ NvU32 NvTiming_EDIDStrongValidationMask(NvU8 *pEdid, NvU32 length)
     // 18bytes in DTD or Display Descriptor check
     for (i = 0; i < NVT_EDID_MAX_LONG_DISPLAY_DESCRIPTOR; i++)
     {
-        if (*((NvU16 *)&p->DetailedTimingDesc[i]) != 0)
+        if (NVT_PVT_EDID_GET_LE16(&p->DetailedTimingDesc[i]) != 0)
         {
             // This block is not a Display Descriptor.
             // It must be a valid timing definition
@@ -2449,7 +2452,7 @@ NvU32 NvTiming_EDIDStrongValidationMask(NvU8 *pEdid, NvU32 length)
 
                 // validate DTD blocks
                 pDTD = (DETAILEDTIMINGDESCRIPTOR *)&pExt[((EIA861EXTENSION *)pExt)->offset];
-                while ((pDTD->wDTPixelClock != 0) &&
+                while ((NVT_PVT_EDID_DTD_PCLK(pDTD) != 0) &&
                        (((NvU8 *)pDTD - pExt + sizeof(DETAILEDTIMINGDESCRIPTOR)) < ((NvU8)sizeof(EIA861EXTENSION))))
                 {
                     if (parseEdidDetailedTimingDescriptor((NvU8 *)pDTD, NULL) != NVT_STATUS_SUCCESS)
@@ -2753,7 +2756,7 @@ void parseVTBExtension(NvU8 *pEdidExt, NVT_EDID_INFO *pInfo)
     {
         NVMISC_MEMSET(&newTiming, 0, sizeof(newTiming));
 
-        parseEdidStandardTimingDescriptor(*(NvU16 *)(pExt->data + bytes),
+        parseEdidStandardTimingDescriptor(NVT_PVT_EDID_GET_LE16(pExt->data + bytes),
                                           pInfo, count, &newTiming);
         newTiming.etc.name[39] = '\0';
         newTiming.etc.status = NVT_STATUS_EDID_VTB_EXT_STDn(++count);

@@ -418,8 +418,9 @@ static NVT_STATUS parseDisplayIdProdIdentityBlock(NvU8 * block, NVT_DISPLAYID_IN
     if (pInfo == NULL) return NVT_STATUS_SUCCESS;
 
     pInfo->vendor_id = (blk->vendor)[2] | ((blk->vendor)[1] << 8) | ((blk->vendor)[0] << 16);
-    pInfo->product_id = blk->product_code;
-    pInfo->serial_number = blk->serial_number;
+    // Little-endian multi-byte fields in the DisplayID data block.
+    pInfo->product_id = NVT_PVT_EDID_GET_LE16(&blk->product_code);
+    pInfo->serial_number = NVT_PVT_EDID_GET_LE32(&blk->serial_number);
     pInfo->week = blk->model_tag;
     pInfo->year = blk->model_year;
 
@@ -441,10 +442,10 @@ static NVT_STATUS parseDisplayIdParam(NvU8 * block, NVT_DISPLAYID_INFO *pInfo)
 
     if (pInfo == NULL) return NVT_STATUS_SUCCESS;
 
-    pInfo->horiz_size         = blk->horizontal_image_size;
-    pInfo->vert_size          = blk->vertical_image_size;
-    pInfo->horiz_pixels       = blk->horizontal_pixel_count;
-    pInfo->vert_pixels        = blk->vertical_pixel_count;
+    pInfo->horiz_size         = NVT_PVT_EDID_GET_LE16(&blk->horizontal_image_size);
+    pInfo->vert_size          = NVT_PVT_EDID_GET_LE16(&blk->vertical_image_size);
+    pInfo->horiz_pixels       = NVT_PVT_EDID_GET_LE16(&blk->horizontal_pixel_count);
+    pInfo->vert_pixels        = NVT_PVT_EDID_GET_LE16(&blk->vertical_pixel_count);
 
     pInfo->support_audio      = DRF_VAL(T_DISPLAYID, _DISPLAY_PARAM, _SUPPORT_AUDIO,        blk->feature);
     pInfo->separate_audio     = DRF_VAL(T_DISPLAYID, _DISPLAY_PARAM, _SEPARATE_AUDIO,       blk->feature);
@@ -989,10 +990,10 @@ static NVT_STATUS parseDisplayIdRangeLimits(NvU8 * block, NVT_DISPLAYID_INFO *pI
 
     rl->hfreq_min = blk->horizontal_frequency_min;
     rl->hfreq_max = blk->horizontal_frequency_max;
-    rl->hblank_min = blk->horizontal_blanking_min;
+    rl->hblank_min = NVT_PVT_EDID_GET_LE16(&blk->horizontal_blanking_min);
     rl->vfreq_min = blk->vertical_refresh_rate_min;
     rl->vfreq_max = blk->vertical_refresh_rate_max;
-    rl->vblank_min = blk->vertical_blanking_min;
+    rl->vblank_min = NVT_PVT_EDID_GET_LE16(&blk->vertical_blanking_min);
 
     return NVT_STATUS_SUCCESS;
 }
@@ -1048,8 +1049,8 @@ static NVT_STATUS parseDisplayIdDeviceData(NvU8 * block, NVT_DISPLAYID_INFO *pIn
     pInfo->support_backlight = DRF_VAL(T_DISPLAYID, _DEVICE, _BACKLIGHT, blk->operating_mode);
     pInfo->support_intensity = DRF_VAL(T_DISPLAYID, _DEVICE, _INTENSITY, blk->operating_mode);
 
-    pInfo->horiz_pixel_count = blk->horizontal_pixel_count;
-    pInfo->vert_pixel_count = blk->vertical_pixel_count;
+    pInfo->horiz_pixel_count = NVT_PVT_EDID_GET_LE16(&blk->horizontal_pixel_count);
+    pInfo->vert_pixel_count = NVT_PVT_EDID_GET_LE16(&blk->vertical_pixel_count);
 
     pInfo->orientation = DRF_VAL(T_DISPLAYID, _DEVICE, _ORIENTATION, blk->orientation);
     pInfo->rotation = DRF_VAL(T_DISPLAYID, _DEVICE, _ROTATION, blk->orientation);

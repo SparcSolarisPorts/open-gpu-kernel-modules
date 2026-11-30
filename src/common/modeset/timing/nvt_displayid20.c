@@ -1353,9 +1353,11 @@ parseDisplayId20BrightnessLuminanceRange(
     pluminanceRanges      = &pDisplayIdInfo->luminance_ranges;
 
     pluminanceRanges->revision                = pDataBlock->revision;
-    pluminanceRanges->min_sdr_luminance       = pBrightnessLuminanceRangeBlock->min_sdr_luminance;
-    pluminanceRanges->max_sdr_luminance       = pBrightnessLuminanceRangeBlock->max_sdr_luminance;
-    pluminanceRanges->max_boost_sdr_luminance = pBrightnessLuminanceRangeBlock->max_boost_sdr_luminance;
+    // Little-endian 16-bit fields in the DisplayID data block.  Bytewise reads
+    // are right on a big-endian host and safe if the block is unaligned.
+    pluminanceRanges->min_sdr_luminance       = NVT_PVT_EDID_GET_LE16(&pBrightnessLuminanceRangeBlock->min_sdr_luminance);
+    pluminanceRanges->max_sdr_luminance       = NVT_PVT_EDID_GET_LE16(&pBrightnessLuminanceRangeBlock->max_sdr_luminance);
+    pluminanceRanges->max_boost_sdr_luminance = NVT_PVT_EDID_GET_LE16(&pBrightnessLuminanceRangeBlock->max_boost_sdr_luminance);
 
     return status;
 }
@@ -1708,7 +1710,6 @@ parseDisplayId20Timing8Descriptor(
     NVT_STATUS  status = NVT_STATUS_SUCCESS;
 
     const NvU8 *pTimingCode = (const NvU8 *)pVoidDescriptor;
-    const NvU16 *pTiming2ByteCode = (const NvU16 *)pVoidDescriptor;
 
     if (codeSize == DISPLAYID_2_0_TIMING_CODE_SIZE_1_BYTE)
     {
@@ -1736,7 +1737,10 @@ parseDisplayId20Timing8Descriptor(
         // Standard two-byte codes
         if (codeType == DISPLAYID_2_0_TIMING_CODE_DMT)
         {
-            status = NvTiming_EnumStdTwoBytesCode((NvU16)pTiming2ByteCode[idx], pTiming);
+            // The two-byte code is little-endian in the DisplayID data block.
+            status = NvTiming_EnumStdTwoBytesCode(
+                        (NvU16)(pTimingCode[2 * idx] | (pTimingCode[2 * idx + 1] << 8)),
+                        pTiming);
         }
     }
 

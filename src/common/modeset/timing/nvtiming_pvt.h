@@ -161,6 +161,27 @@ NvU32 axb_div_c_old(NvU32 a, NvU32 b, NvU32 c);
 #define nvt_aspect_x(n) ((n)>>16)
 #define nvt_aspect_y(n) ((n)&0xFFFF)
 
+/*
+ * EDID and DisplayID multi-byte fields are little-endian on the wire.  The
+ * parser overlays structures on the raw bytes, so reading a NvU16/NvU32 field
+ * directly returns the wrong value on a big-endian host (a 74.25 MHz pixel
+ * clock, bytes 01 1D, reads as 2.85 MHz).  A field may also sit at an odd
+ * address, where strict-alignment CPUs such as SPARC trap on a 16-bit load.
+ *
+ * These macros assemble the value one byte at a time from the address of the
+ * field, which is correct for any host endianness and any alignment.  Pass a
+ * pointer to the first byte of the field.
+ */
+#define NVT_PVT_EDID_GET_LE16(p)                                              \
+    ((NvU16)(((NvU16)((const NvU8 *)(p))[0]) |                                \
+             ((NvU16)((const NvU8 *)(p))[1] << 8)))
+
+#define NVT_PVT_EDID_GET_LE32(p)                                              \
+    ((NvU32)(((NvU32)((const NvU8 *)(p))[0]) |                                \
+             ((NvU32)((const NvU8 *)(p))[1] << 8) |                           \
+             ((NvU32)((const NvU8 *)(p))[2] << 16) |                          \
+             ((NvU32)((const NvU8 *)(p))[3] << 24)))
+
 // Sentinel values for NVT_TIMING
 #define NVT_TIMINGEXT_SENTINEL {0,0,0,0,0,{0},{0},{0},{0},0,""}
 #define NVT_TIMING_SENTINEL {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,NVT_TIMINGEXT_SENTINEL}

@@ -32,6 +32,10 @@
 #include "displayid.h"
 #include "displayid20.h"
 
+// Pixel clock (10 kHz units) of a DETAILEDTIMINGDESCRIPTOR; the field is its
+// first member.  NVT_PVT_EDID_GET_LE16 reads it little-endian and unaligned.
+#define NVT_PVT_EDID_DTD_PCLK(pDTD)  ((NvU32)NVT_PVT_EDID_GET_LE16(pDTD))
+
 // EDID 1.x detailed timing template
 
 #define NVT_PVT_EDID_LDD_PAYLOAD_SIZE       13

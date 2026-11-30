@@ -566,7 +566,7 @@ void parse861ExtDetailedTiming(NvU8 *pEdidExt,
     pDTD = (DETAILEDTIMINGDESCRIPTOR *)&pEdidExt[pEIA861->offset];
 
     while((NvU8 *)pDTD + sizeof(DETAILEDTIMINGDESCRIPTOR) < (pEdidExt + sizeof(EDIDV1STRUC)) &&
-          pDTD->wDTPixelClock != 0)
+          NVT_PVT_EDID_DTD_PCLK(pDTD) != 0)
     {
         NVMISC_MEMSET(&newTiming, 0, sizeof(newTiming));
 
