@@ -38,6 +38,7 @@ EndSection
 Section "Device"
     Identifier  "NVIDIA GPU"
     Driver      "nvidia"
+    BusID       "PCI:1:1:0"
     # Option    "ShadowFB" "true"
     # Option    "NoAccel" "true"
 EndSection
