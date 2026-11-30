@@ -11,7 +11,8 @@ CC = gcc
 # Solaris kernel module flags for GCC
 CFLAGS = -D_KERNEL -m64 -mcpu=ultrasparc3 -O2 -fno-strict-aliasing \
          -fno-common -fno-builtin -nostdinc -D__sun -Dsun -D__SVR4 \
-         -D__sparc -D__sparcv9 -DNVRM -DNV_UNIX -D_SYSCALL32
+         -D__sparc -D__sparcv9 -DNVRM -DNV_UNIX -D_SYSCALL32 \
+         -Wno-incompatible-pointer-types
 
 # Include paths
 INCLUDES = -I. -I.. -I/usr/include
