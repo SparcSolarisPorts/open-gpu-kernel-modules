@@ -91,8 +91,7 @@ NVIDIASetup(pointer module, pointer opts, int *errmaj, int *errmin)
 static void
 NVIDIAIdentify(int flags)
 {
-    xf86PrintChipsets(NVIDIA_NAME, "Driver for NVIDIA GPUs (SPARC Solaris)",
-                      NULL);
+    xf86Msg(X_INFO, "NVIDIA: Driver for NVIDIA GPUs (SPARC Solaris)\n");
 }
 
 /*
