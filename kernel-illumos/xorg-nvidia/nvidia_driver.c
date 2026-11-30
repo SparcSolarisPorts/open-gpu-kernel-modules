@@ -109,20 +109,32 @@ NVIDIAAvailableOptions(int chipid, int busid)
 static Bool
 NVIDIAProbe(DriverPtr drv, int flags)
 {
-    int i, numDevSections;
+    int i, numDevSections, numUsed;
     GDevPtr *devSections;
     Bool foundScreen = FALSE;
+    int *usedChips = NULL;
 
     /* For old probe method, we must create screens here */
     if ((numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections)) <= 0) {
         return FALSE;
     }
 
-    for (i = 0; i < numDevSections; i++) {
+    /* Match PCI devices */
+    numUsed = xf86MatchPciInstances(NVIDIA_NAME, PCI_VENDOR_NVIDIA,
+                                    NULL, NULL, devSections, numDevSections,
+                                    drv, &usedChips);
+
+    if (numUsed <= 0) {
+        free(devSections);
+        return FALSE;
+    }
+
+    for (i = 0; i < numUsed; i++) {
         ScrnInfoPtr pScrn;
 
-        /* Allocate a screen */
-        if ((pScrn = xf86AllocateScreen(drv, 0)) == NULL) {
+        /* Allocate a screen for this entity */
+        if ((pScrn = xf86ConfigPciEntity(NULL, 0, usedChips[i],
+                                         NULL, NULL, NULL, NULL, NULL, NULL)) == NULL) {
             continue;
         }
 
@@ -144,6 +156,7 @@ NVIDIAProbe(DriverPtr drv, int flags)
     }
 
     free(devSections);
+    free(usedChips);
 
     if (foundScreen) {
         xf86Msg(X_INFO, "NVIDIA: GPU probe successful\n");
