@@ -285,45 +285,52 @@ int
 nvidia_drm_version(nvidia_drm_device_t *nv_dev, intptr_t arg, int mode)
 {
     struct drm_version ver;
+    struct drm_version user_ver;
     char name[] = "nvidia-drm";
     char date[] = "20261130";
     char desc[] = "NVIDIA DRM driver for Solaris SPARC";
 
-    if (ddi_copyin((void *)arg, &ver, sizeof(ver), mode) != 0) {
+    /* Copy in the user's structure to get buffer pointers */
+    if (ddi_copyin((void *)arg, &user_ver, sizeof(user_ver), mode) != 0) {
         return (EFAULT);
     }
 
+    /* Initialize our version info */
     ver.version_major = 1;
     ver.version_minor = 0;
     ver.version_patchlevel = 0;
-
-    /* Copy name if buffer provided */
-    if (ver.name != NULL && ver.name_len > 0) {
-        size_t len = min(ver.name_len, sizeof(name));
-        if (ddi_copyout(name, ver.name, len, mode) != 0) {
-            return (EFAULT);
-        }
-    }
     ver.name_len = sizeof(name) - 1;
-
-    /* Copy date if buffer provided */
-    if (ver.date != NULL && ver.date_len > 0) {
-        size_t len = min(ver.date_len, sizeof(date));
-        if (ddi_copyout(date, ver.date, len, mode) != 0) {
-            return (EFAULT);
-        }
-    }
     ver.date_len = sizeof(date) - 1;
-
-    /* Copy desc if buffer provided */
-    if (ver.desc != NULL && ver.desc_len > 0) {
-        size_t len = min(ver.desc_len, sizeof(desc));
-        if (ddi_copyout(desc, ver.desc, len, mode) != 0) {
-            return (EFAULT);
-        }
-    }
     ver.desc_len = sizeof(desc) - 1;
 
+    /* Copy name string to user buffer if provided */
+    if (user_ver.name != NULL && user_ver.name_len > 0) {
+        size_t len = (user_ver.name_len < sizeof(name)) ?
+                     user_ver.name_len : sizeof(name);
+        if (ddi_copyout(name, user_ver.name, len, mode) != 0) {
+            return (EFAULT);
+        }
+    }
+
+    /* Copy date string to user buffer if provided */
+    if (user_ver.date != NULL && user_ver.date_len > 0) {
+        size_t len = (user_ver.date_len < sizeof(date)) ?
+                     user_ver.date_len : sizeof(date);
+        if (ddi_copyout(date, user_ver.date, len, mode) != 0) {
+            return (EFAULT);
+        }
+    }
+
+    /* Copy desc string to user buffer if provided */
+    if (user_ver.desc != NULL && user_ver.desc_len > 0) {
+        size_t len = (user_ver.desc_len < sizeof(desc)) ?
+                     user_ver.desc_len : sizeof(desc);
+        if (ddi_copyout(desc, user_ver.desc, len, mode) != 0) {
+            return (EFAULT);
+        }
+    }
+
+    /* Copy back only the version numbers and lengths (not the pointers) */
     if (ddi_copyout(&ver, (void *)arg, sizeof(ver), mode) != 0) {
         return (EFAULT);
     }
