@@ -284,54 +284,59 @@ nvidia_drm_ioctl(dev_t dev, int cmd, intptr_t arg, int mode,
 int
 nvidia_drm_version(nvidia_drm_device_t *nv_dev, intptr_t arg, int mode)
 {
-    struct drm_version ver;
     struct drm_version user_ver;
     char name[] = "nvidia-drm";
     char date[] = "20261130";
     char desc[] = "NVIDIA DRM driver for Solaris SPARC";
+    uint32_t name_len, date_len, desc_len, copy_len;
 
-    /* Copy in the user's structure to get buffer pointers */
+    /* Copy in the user's structure to get buffer pointers and lengths */
     if (ddi_copyin((void *)arg, &user_ver, sizeof(user_ver), mode) != 0) {
         return (EFAULT);
     }
 
-    /* Initialize our version info */
-    ver.version_major = 1;
-    ver.version_minor = 0;
-    ver.version_patchlevel = 0;
-    ver.name_len = sizeof(name) - 1;
-    ver.date_len = sizeof(date) - 1;
-    ver.desc_len = sizeof(desc) - 1;
+    /* Calculate actual lengths (avoid size_t) */
+    name_len = sizeof(name) - 1;
+    date_len = sizeof(date) - 1;
+    desc_len = sizeof(desc) - 1;
 
     /* Copy name string to user buffer if provided */
     if (user_ver.name != NULL && user_ver.name_len > 0) {
-        size_t len = (user_ver.name_len < sizeof(name)) ?
-                     user_ver.name_len : sizeof(name);
-        if (ddi_copyout(name, user_ver.name, len, mode) != 0) {
+        copy_len = (user_ver.name_len < name_len) ?
+                   user_ver.name_len : name_len;
+        if (ddi_copyout(name, user_ver.name, copy_len, mode) != 0) {
             return (EFAULT);
         }
     }
 
     /* Copy date string to user buffer if provided */
     if (user_ver.date != NULL && user_ver.date_len > 0) {
-        size_t len = (user_ver.date_len < sizeof(date)) ?
-                     user_ver.date_len : sizeof(date);
-        if (ddi_copyout(date, user_ver.date, len, mode) != 0) {
+        copy_len = (user_ver.date_len < date_len) ?
+                   user_ver.date_len : date_len;
+        if (ddi_copyout(date, user_ver.date, copy_len, mode) != 0) {
             return (EFAULT);
         }
     }
 
     /* Copy desc string to user buffer if provided */
     if (user_ver.desc != NULL && user_ver.desc_len > 0) {
-        size_t len = (user_ver.desc_len < sizeof(desc)) ?
-                     user_ver.desc_len : sizeof(desc);
-        if (ddi_copyout(desc, user_ver.desc, len, mode) != 0) {
+        copy_len = (user_ver.desc_len < desc_len) ?
+                   user_ver.desc_len : desc_len;
+        if (ddi_copyout(desc, user_ver.desc, copy_len, mode) != 0) {
             return (EFAULT);
         }
     }
 
-    /* Copy back only the version numbers and lengths (not the pointers) */
-    if (ddi_copyout(&ver, (void *)arg, sizeof(ver), mode) != 0) {
+    /* Update the structure with version info and actual lengths */
+    user_ver.version_major = 1;
+    user_ver.version_minor = 0;
+    user_ver.version_patchlevel = 0;
+    user_ver.name_len = name_len;
+    user_ver.date_len = date_len;
+    user_ver.desc_len = desc_len;
+
+    /* Copy back the updated structure */
+    if (ddi_copyout(&user_ver, (void *)arg, sizeof(user_ver), mode) != 0) {
         return (EFAULT);
     }
 
