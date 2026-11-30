@@ -298,6 +298,38 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
                    "PreInit diag: videoRam=%d KB progClock=%d\n",
                    pScrn->videoRam, (int)pScrn->progClock);
 
+        /*
+         * Diagnostic: how many modes in the monitor list pass the monitor
+         * hsync/vrefresh check, and what do the first few look like?
+         */
+        {
+            DisplayModePtr p = pScrn->monitor->Modes;
+            int total = 0, monOk = 0, shown = 0;
+
+            while (p) {
+                total++;
+                if (xf86CheckModeForMonitor(p, pScrn->monitor) == MODE_OK) {
+                    monOk++;
+                    if (shown < 8) {
+                        shown++;
+                        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                                   "PreInit diag: monitor-ok mode %s clk=%d "
+                                   "%dx%d flags=0x%x type=0x%x\n",
+                                   p->name ? p->name : "(null)", p->Clock,
+                                   p->HDisplay, p->VDisplay,
+                                   (unsigned)p->Flags, (unsigned)p->type);
+                    }
+                }
+                p = p->next;
+                if (p == pScrn->monitor->Modes)
+                    break;
+            }
+            xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                       "PreInit diag: monitor list %d modes, %d pass monitor "
+                       "check, display->virtual %dx%d\n", total, monOk,
+                       pScrn->display->virtualX, pScrn->display->virtualY);
+        }
+
         nModes = xf86ValidateModes(pScrn, pScrn->monitor->Modes,
                                    pScrn->display->modes, clockRanges,
                                    NULL, 256, 8192,
@@ -305,6 +337,8 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
                                    pScrn->display->virtualX,
                                    pScrn->display->virtualY,
                                    0x7fffffff, LOOKUP_BEST_REFRESH);
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                   "PreInit diag: xf86ValidateModes returned %d\n", nModes);
         free(clockRanges);
 
         if (nModes <= 0) {
