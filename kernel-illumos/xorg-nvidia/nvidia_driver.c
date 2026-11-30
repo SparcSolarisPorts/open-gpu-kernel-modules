@@ -4,7 +4,9 @@
 
 #include "nvidia.h"
 #include "xf86Module.h"
-#include "xf86PciInfo.h"
+
+/* Define NVIDIA PCI vendor ID locally */
+#define PCI_VENDOR_NVIDIA 0x10DE
 
 /* Driver version */
 static MODULESETUPPROTO(NVIDIASetup);
@@ -140,8 +142,8 @@ NVIDIAProbe(DriverPtr drv, int flags)
         pScrn->FreeScreen = NVIDIAFreeScreen;
         pScrn->ValidMode = NVIDIAValidMode;
 
-        /* Claim device */
-        xf86ConfigActivePciEntity(pScrn, 0, NULL, NULL, NULL, NULL);
+        /* Claim device - use newer API */
+        xf86ConfigPciEntity(pScrn, 0, NULL, NULL, NULL, NULL, NULL, NULL);
 
         foundScreen = TRUE;
     }
@@ -208,8 +210,12 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
     }
 
     /* Set gamma */
-    if (!xf86SetGamma(pScrn, (Gamma){0.0, 1.0, 1.0, 1.0})) {
-        return FALSE;
+    {
+        Gamma gamma;
+        gamma.red = gamma.green = gamma.blue = 1.0;
+        if (!xf86SetGamma(pScrn, gamma)) {
+            return FALSE;
+        }
     }
 
     xf86DrvMsg(pScrn->scrnIndex, X_INFO, "PreInit complete\n");
