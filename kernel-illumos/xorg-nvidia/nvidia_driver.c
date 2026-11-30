@@ -105,38 +105,32 @@ NVIDIAAvailableOptions(int chipid, int busid)
 
 /*
  * Probe - detect NVIDIA GPU
+ *
+ * Simplified: just create a screen for each device section
+ * and let PreInit validate it.
  */
 static Bool
 NVIDIAProbe(DriverPtr drv, int flags)
 {
-    int i, numDevSections, numUsed;
+    int i, numDevSections;
     GDevPtr *devSections;
     Bool foundScreen = FALSE;
-    int *usedChips = NULL;
 
     /* For old probe method, we must create screens here */
     if ((numDevSections = xf86MatchDevice(NVIDIA_DRIVER_NAME, &devSections)) <= 0) {
         return FALSE;
     }
 
-    /* Match PCI devices */
-    numUsed = xf86MatchPciInstances(NVIDIA_NAME, PCI_VENDOR_NVIDIA,
-                                    NULL, NULL, devSections, numDevSections,
-                                    drv, &usedChips);
-
-    if (numUsed <= 0) {
-        free(devSections);
-        return FALSE;
-    }
-
-    for (i = 0; i < numUsed; i++) {
+    for (i = 0; i < numDevSections; i++) {
         ScrnInfoPtr pScrn;
 
-        /* Allocate a screen for this entity */
-        if ((pScrn = xf86ConfigPciEntity(NULL, 0, usedChips[i],
-                                         NULL, NULL, NULL, NULL, NULL, NULL)) == NULL) {
+        /* Allocate a screen and configure for this device section */
+        if ((pScrn = xf86AllocateScreen(drv, 0)) == NULL) {
             continue;
         }
+
+        /* Link to the device section - this is critical! */
+        xf86AddDeviceToConfigure(NVIDIA_DRIVER_NAME, devSections[i], i);
 
         /* Set up function pointers */
         pScrn->driverVersion = NVIDIA_VERSION;
@@ -156,7 +150,6 @@ NVIDIAProbe(DriverPtr drv, int flags)
     }
 
     free(devSections);
-    free(usedChips);
 
     if (foundScreen) {
         xf86Msg(X_INFO, "NVIDIA: GPU probe successful\n");
