@@ -217,6 +217,9 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
     xf86DrvMsg(pScrn->scrnIndex, X_INFO, "Found %d heads, %d connectors\n",
                pNv->num_heads, pNv->num_connectors);
 
+    /* xf86SetGamma() and xf86ValidateModes() both dereference this */
+    pScrn->monitor = pScrn->confScreen->monitor;
+
     /* Set depth and bpp */
     if (!xf86SetDepthBpp(pScrn, 24, 24, 32, Support32bppFb)) {
         return FALSE;
@@ -248,8 +251,6 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
     {
         ClockRangePtr clockRanges;
         int nModes;
-
-        pScrn->monitor = pScrn->confScreen->monitor;
 
         clockRanges = xnfcalloc(sizeof(ClockRange), 1);
         clockRanges->next = NULL;
