@@ -64,8 +64,7 @@ _X_EXPORT DriverRec NVIDIA = {
     NULL,
     0,
     NULL,
-    nvidia_device_match,
-    NVIDIAProbe
+    nvidia_device_match
 };
 
 /*
