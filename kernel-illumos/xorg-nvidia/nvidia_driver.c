@@ -252,6 +252,15 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
         ClockRangePtr clockRanges;
         int nModes;
 
+        /* Diagnostic: which scrnInfoRec field does xf86ValidateModes reject? */
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                   "PreInit diag: name=%s monitor=%p display=%p "
+                   "confScreen=%p modes=%p\n",
+                   pScrn->name ? pScrn->name : "(null)",
+                   (void *)pScrn->monitor, (void *)pScrn->display,
+                   (void *)pScrn->confScreen,
+                   pScrn->monitor ? (void *)pScrn->monitor->Modes : NULL);
+
         clockRanges = xnfcalloc(sizeof(ClockRange), 1);
         clockRanges->next = NULL;
         clockRanges->minClock = 25000;
