@@ -330,15 +330,88 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
                        pScrn->display->virtualX, pScrn->display->virtualY);
         }
 
-        nModes = xf86ValidateModes(pScrn, pScrn->monitor->Modes,
-                                   pScrn->display->modes, clockRanges,
-                                   NULL, 256, 8192,
-                                   pScrn->bitsPerPixel * 32, 128, 8192,
-                                   pScrn->display->virtualX,
-                                   pScrn->display->virtualY,
-                                   0x7fffffff, LOOKUP_BEST_REFRESH);
-        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-                   "PreInit diag: xf86ValidateModes returned %d\n", nModes);
+        /*
+         * Every mode that passes the clock and monitor checks is rejected
+         * with "width requires unsupported line pitch" (31) or "insufficient
+         * memory" (2).  The pitch arguments are suspect, so try several
+         * argument sets and stop at the first that yields modes.  Each try
+         * is logged with the per-mode status codes.
+         */
+        {
+            static int pitchList[] = { 640, 800, 1024, 1280, 1360, 1366, 1440,
+                                       1600, 1680, 1920, 2048, 2560, 3840, 0 };
+            struct {
+                int *linePitches; int minPitch; int maxPitch; int pitchInc;
+                int minHeight; int maxHeight; int aperture;
+            } tries[5];
+            int bpp = pScrn->bitsPerPixel;
+            int t, ntries = 5;
+
+            /* 0: original arguments */
+            tries[0].linePitches = NULL; tries[0].minPitch = 256;
+            tries[0].maxPitch = 8192; tries[0].pitchInc = bpp * 32;
+            tries[0].minHeight = 128; tries[0].maxHeight = 8192;
+            tries[0].aperture = 0x7fffffff;
+            /* 1: same layout as the X "dummy" driver */
+            tries[1].linePitches = NULL; tries[1].minPitch = 256;
+            tries[1].maxPitch = 8192; tries[1].pitchInc = 8 * bpp;
+            tries[1].minHeight = 128; tries[1].maxHeight = 2048;
+            tries[1].aperture = pScrn->videoRam * 1024;
+            /* 2: no pitch granularity beyond one byte, no minimum */
+            tries[2].linePitches = NULL; tries[2].minPitch = 0;
+            tries[2].maxPitch = 16384; tries[2].pitchInc = 8;
+            tries[2].minHeight = 0; tries[2].maxHeight = 16384;
+            tries[2].aperture = 0x7fffffff;
+            /* 3: pitchInc given as 32 */
+            tries[3].linePitches = NULL; tries[3].minPitch = 256;
+            tries[3].maxPitch = 8192; tries[3].pitchInc = 32;
+            tries[3].minHeight = 128; tries[3].maxHeight = 8192;
+            tries[3].aperture = 0x7fffffff;
+            /* 4: explicit list of line pitches */
+            tries[4].linePitches = pitchList; tries[4].minPitch = 256;
+            tries[4].maxPitch = 8192; tries[4].pitchInc = 8 * bpp;
+            tries[4].minHeight = 128; tries[4].maxHeight = 8192;
+            tries[4].aperture = 0x7fffffff;
+
+            nModes = 0;
+            for (t = 0; t < ntries && nModes <= 0; t++) {
+                DisplayModePtr q = pScrn->monitor->Modes;
+                int shown = 0;
+
+                nModes = xf86ValidateModes(pScrn, pScrn->monitor->Modes,
+                                           pScrn->display->modes, clockRanges,
+                                           tries[t].linePitches,
+                                           tries[t].minPitch,
+                                           tries[t].maxPitch,
+                                           tries[t].pitchInc,
+                                           tries[t].minHeight,
+                                           tries[t].maxHeight,
+                                           pScrn->display->virtualX,
+                                           pScrn->display->virtualY,
+                                           tries[t].aperture,
+                                           LOOKUP_BEST_REFRESH);
+                xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                           "PreInit diag: try %d xf86ValidateModes returned %d "
+                           "(pitch %d..%d inc %d height %d..%d aperture %d)\n",
+                           t, nModes, tries[t].minPitch, tries[t].maxPitch,
+                           tries[t].pitchInc, tries[t].minHeight,
+                           tries[t].maxHeight, tries[t].aperture);
+                /* status code of the first few modes that pass the monitor */
+                while (q && shown < 6) {
+                    if (xf86CheckModeForMonitor(q, pScrn->monitor) == MODE_OK) {
+                        shown++;
+                        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                                   "PreInit diag: try %d mode %s %dx%d "
+                                   "status=%d\n", t,
+                                   q->name ? q->name : "(null)",
+                                   q->HDisplay, q->VDisplay, (int)q->status);
+                    }
+                    q = q->next;
+                    if (q == pScrn->monitor->Modes)
+                        break;
+                }
+            }
+        }
         free(clockRanges);
 
         if (nModes <= 0) {
