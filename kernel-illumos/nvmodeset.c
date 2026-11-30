@@ -125,28 +125,22 @@ main(void)
         }
     }
 
-    /* Grab ownership of the boot display */
+    /* Grab ownership (grabs all displays on the device) */
     bootDpy = nvDpyIdListToNvU32(disp.reply.bootDpys);
     if (bootDpy != 0) {
         memset(&grab, 0, sizeof (grab));
         grab.request.deviceHandle = alloc.reply.deviceHandle;
-        grab.request.dpyIdList = nvNvU32ToDpyIdList(bootDpy);
-        grab.request.steal = NV_TRUE;
 
         if (nvkms_call(fd, NVKMS_IOCTL_GRAB_OWNERSHIP, &grab, sizeof (grab),
             "grab ownership") == 0) {
-            printf("%-22s status %d (1 = success)\n", "grab ownership",
-                (int)grab.reply.status);
-            if (!grab.reply.status) {
-                nfail++;
-            } else {
-                /* Release it immediately */
-                memset(&release, 0, sizeof (release));
-                release.request.deviceHandle = alloc.reply.deviceHandle;
-                (void) nvkms_call(fd, NVKMS_IOCTL_RELEASE_OWNERSHIP, &release,
-                    sizeof (release), "release ownership");
-                printf("%-22s done\n", "release ownership");
-            }
+            printf("%-22s succeeded\n", "grab ownership");
+
+            /* Release it immediately */
+            memset(&release, 0, sizeof (release));
+            release.request.deviceHandle = alloc.reply.deviceHandle;
+            (void) nvkms_call(fd, NVKMS_IOCTL_RELEASE_OWNERSHIP, &release,
+                sizeof (release), "release ownership");
+            printf("%-22s done\n", "release ownership");
         }
     } else {
         printf("no boot display to grab\n");
