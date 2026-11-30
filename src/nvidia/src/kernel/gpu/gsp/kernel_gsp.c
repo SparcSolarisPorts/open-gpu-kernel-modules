@@ -1291,6 +1291,25 @@ _kgspRpcPayloadSwap(OBJRPC *pRpc, NvBool bToWire)
             break;
         }
 
+        case NV_VGPU_MSG_EVENT_POST_EVENT:
+        {
+            // The fixed fields only; eventData[] is an opaque byte blob and stays as it is.
+            // Without this the handles read swapped and CliGetEventInfo cannot find the event.
+            rpc_post_event_v *p = &rpcGetVgpuMessageData(pRpc)->post_event_v;
+
+            if (payloadSize >= sizeof(*p))
+            {
+                KGSP_RPC_REVERSE(p->hClient);
+                KGSP_RPC_REVERSE(p->hEvent);
+                KGSP_RPC_REVERSE(p->notifyIndex);
+                KGSP_RPC_REVERSE(p->data);
+                KGSP_RPC_REVERSE(p->info16);
+                KGSP_RPC_REVERSE(p->status);
+                KGSP_RPC_REVERSE(p->eventDataSize);
+            }
+            break;
+        }
+
         case NV_VGPU_MSG_FUNCTION_UPDATE_BAR_PDE:
         {
             // UpdateBarPde: 32-bit bar type, then two 64-bit values (the PDE and its level shift).
