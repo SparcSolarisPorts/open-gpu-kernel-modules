@@ -286,6 +286,18 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
         clockRanges->ClockMulFactor = 1;
         clockRanges->ClockDivFactor = 1;
 
+        /*
+         * Every mode was rejected with "insufficient memory for mode",
+         * including 640x350, so X sees no usable video memory.  The X
+         * framebuffer is system memory for now (no NVKMS surface yet);
+         * advertise 256 MB (videoRam is in KB) so mode validation passes.
+         */
+        if (pScrn->videoRam <= 0)
+            pScrn->videoRam = 256 * 1024;
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                   "PreInit diag: videoRam=%d KB progClock=%d\n",
+                   pScrn->videoRam, (int)pScrn->progClock);
+
         nModes = xf86ValidateModes(pScrn, pScrn->monitor->Modes,
                                    pScrn->display->modes, clockRanges,
                                    NULL, 256, 8192,
