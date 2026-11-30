@@ -38,7 +38,9 @@ EndSection
 Section "Device"
     Identifier  "NVIDIA GPU"
     Driver      "nvidia"
-    BusID       "PCI:1:1:0"
+    # Same format as the Xorg log line "(--) PCI: (1@1:0:0) 10de:25b8":
+    # PCI:bus@domain:dev:func.  Here bus 1, domain 1, device 0, function 0.
+    BusID       "PCI:1@1:0:0"
     # Option    "ShadowFB" "true"
     # Option    "NoAccel" "true"
 EndSection
