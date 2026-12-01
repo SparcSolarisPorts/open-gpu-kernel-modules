@@ -307,6 +307,22 @@ NVIDIASetModeRequest(NVIDIAPtr pNv, DisplayModePtr mode, NvU32 dpyId,
         pNv->surface_handle;
     sm.request.disp[0].head[0].flip.layer[0].minPresentInterval = 1;
 
+    /*
+     * Source and destination size of the main layer. In-tree clients (kapi,
+     * nvkms-console-restore.c) always set both; left unset they stay 0x0 and
+     * the window format and scaling checks in nvValidateFlipEvoHwState()
+     * reject the flip (head status INVALID_FLIP). 1:1, no scaling, at 0,0.
+     */
+    sm.request.disp[0].head[0].flip.layer[0].sizeIn.specified = NV_TRUE;
+    sm.request.disp[0].head[0].flip.layer[0].sizeIn.val.width = mode->HDisplay;
+    sm.request.disp[0].head[0].flip.layer[0].sizeIn.val.height = mode->VDisplay;
+    sm.request.disp[0].head[0].flip.layer[0].sizeOut.specified = NV_TRUE;
+    sm.request.disp[0].head[0].flip.layer[0].sizeOut.val.width = mode->HDisplay;
+    sm.request.disp[0].head[0].flip.layer[0].sizeOut.val.height = mode->VDisplay;
+    sm.request.disp[0].head[0].flip.layer[0].outputPosition.specified = NV_TRUE;
+    sm.request.disp[0].head[0].flip.layer[0].outputPosition.val.x = 0;
+    sm.request.disp[0].head[0].flip.layer[0].outputPosition.val.y = 0;
+
     if (nvkms_call(pNv->fd, NVKMS_IOCTL_SET_MODE, &sm, sizeof(sm)) != 0) {
         int e = errno;
 
