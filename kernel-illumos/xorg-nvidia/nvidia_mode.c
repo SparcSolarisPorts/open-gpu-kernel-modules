@@ -26,34 +26,40 @@ NVIDIAModeRestore(ScrnInfoPtr pScrn)
 }
 
 /*
- * Initialize mode
+ * Initialize mode.
  *
- * TODO: Full implementation requires careful study of NVKMS API structures.
- * The API is complex with many nested unions and version-specific fields.
- *
- * For now, X will run with our framebuffer in software rendering mode.
- * The console will remain on the display since we don't do SET_MODE.
- *
- * To complete this:
- * 1. Study nvkms-api.h carefully for exact structure layout
- * 2. Register surface with correct union member names
- * 3. Call SET_MODE with correct flip parameters
- * 4. Handle any big-endian issues in the structures
+ * Registers the video-memory framebuffer as an NVKMS surface and sets the
+ * mode on the boot display (dpy id from ALLOC_DEVICE's bootDpys, 0x1000 for
+ * the Samsung HDMI on this machine).
  */
 Bool
 NVIDIAModeInit(ScrnInfoPtr pScrn, DisplayModePtr mode)
 {
     NVIDIAPtr pNv = NVIDIAP(pScrn);
+    int status, headStatus = -1;
 
-    xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-               "Mode setting stubbed - X will render to system memory\n");
-    xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-               "Console will remain visible on display\n");
-
-    /* Store current mode */
     pNv->current_mode = mode;
 
-    /* For now, just return TRUE to allow X to start */
+    if (!NVIDIARegisterSurface(pNv)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "Surface registration failed\n");
+        return FALSE;
+    }
+
+    status = NVIDIASetModeRequest(pNv, mode, pNv->boot_dpys, &headStatus);
+    if (status != 0) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "SET_MODE failed for %dx%d on dpy 0x%08x: "
+                   "status %d headStatus %d\n",
+                   mode->HDisplay, mode->VDisplay, pNv->boot_dpys,
+                   status, headStatus);
+        return FALSE;
+    }
+
+    xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+               "Mode set: %dx%d on dpy 0x%08x\n",
+               mode->HDisplay, mode->VDisplay, pNv->boot_dpys);
+
     return TRUE;
 }
 

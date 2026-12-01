@@ -159,3 +159,114 @@ NVIDIAReleaseOwnership(NVIDIAPtr pNv)
     nvkms_call(pNv->fd, NVKMS_IOCTL_RELEASE_OWNERSHIP, &release,
                sizeof(release));
 }
+
+/*
+ * Register the vidmem buffer (exported to rmfb.export_fd) as a surface.
+ */
+Bool
+NVIDIARegisterSurface(NVIDIAPtr pNv)
+{
+    struct NvKmsRegisterSurfaceParams reg;
+
+    memset(&reg, 0, sizeof(reg));
+    reg.request.deviceHandle = pNv->device_handle;
+    reg.request.useFd = NV_TRUE;
+    reg.request.planes[0].u.fd = pNv->rmfb.export_fd;
+    reg.request.planes[0].pitch = pNv->fb_pitch;
+    reg.request.planes[0].rmObjectSizeInBytes = pNv->fb_size;
+    reg.request.widthInPixels = pNv->fb_width;
+    reg.request.heightInPixels = pNv->fb_height;
+    reg.request.layout = NvKmsSurfaceMemoryLayoutPitch;
+    reg.request.format = NvKmsSurfaceMemoryFormatA8R8G8B8;
+    reg.request.noDisplayCaching = NV_TRUE;
+    reg.request.isoType = NVKMS_MEMORY_ISO;
+
+    if (nvkms_call(pNv->fd, NVKMS_IOCTL_REGISTER_SURFACE, &reg,
+                   sizeof(reg)) != 0) {
+        return FALSE;
+    }
+    if (reg.reply.surfaceHandle == 0) {
+        return FALSE;
+    }
+
+    pNv->surface_handle = reg.reply.surfaceHandle;
+    return TRUE;
+}
+
+void
+NVIDIAUnregisterSurface(NVIDIAPtr pNv)
+{
+    struct NvKmsUnregisterSurfaceParams unreg;
+
+    if (pNv->surface_handle == 0) {
+        return;
+    }
+
+    memset(&unreg, 0, sizeof(unreg));
+    unreg.request.deviceHandle = pNv->device_handle;
+    unreg.request.surfaceHandle = pNv->surface_handle;
+    nvkms_call(pNv->fd, NVKMS_IOCTL_UNREGISTER_SURFACE, &unreg,
+               sizeof(unreg));
+    pNv->surface_handle = 0;
+}
+
+/*
+ * Set the mode on head 0 of disp 0 for one display, scanning out the
+ * registered surface. Returns 0 on success, the NVKMS set-mode status
+ * otherwise, or -1 if the ioctl itself failed.
+ */
+int
+NVIDIASetModeRequest(NVIDIAPtr pNv, DisplayModePtr mode, NvU32 dpyId,
+                     int *headStatus)
+{
+    static struct NvKmsSetModeParams sm;   /* large; keep off the stack */
+    struct NvKmsMode *m;
+    NvU64 clk = (NvU64)mode->Clock * 1000ULL;
+
+    memset(&sm, 0, sizeof(sm));
+    sm.request.deviceHandle = pNv->device_handle;
+    sm.request.commit = NV_TRUE;
+    sm.request.requestedDispsBitMask = 1U;
+    sm.request.disp[0].requestedHeadsBitMask = 1U;
+    sm.request.disp[0].head[0].dpyIdList =
+        nvAddDpyIdToEmptyDpyIdList(nvNvU32ToDpyId(dpyId));
+
+    m = &sm.request.disp[0].head[0].mode;
+    m->timings.pixelClockHz = clk;
+    m->timings.hVisible = mode->HDisplay;
+    m->timings.hSyncStart = mode->HSyncStart;
+    m->timings.hSyncEnd = mode->HSyncEnd;
+    m->timings.hTotal = mode->HTotal;
+    m->timings.vVisible = mode->VDisplay;
+    m->timings.vSyncStart = mode->VSyncStart;
+    m->timings.vSyncEnd = mode->VSyncEnd;
+    m->timings.vTotal = mode->VTotal;
+    m->timings.RRx1k = (NvU32)((clk * 1000ULL) /
+                               ((NvU64)mode->HTotal * mode->VTotal));
+    /* Polarity is positive unless [hv]SyncNeg is set; [hv]SyncPos is ignored. */
+    m->timings.hSyncNeg = (mode->Flags & V_NHSYNC) ? NV_TRUE : NV_FALSE;
+    m->timings.vSyncNeg = (mode->Flags & V_NVSYNC) ? NV_TRUE : NV_FALSE;
+    m->timings.hSyncPos = !m->timings.hSyncNeg;
+    m->timings.vSyncPos = !m->timings.vSyncNeg;
+    m->timings.interlaced = (mode->Flags & V_INTERLACE) ? NV_TRUE : NV_FALSE;
+    m->timings.doubleScan = (mode->Flags & V_DBLSCAN) ? NV_TRUE : NV_FALSE;
+    strncpy(m->name, mode->name ? mode->name : "mode", sizeof(m->name) - 1);
+
+    sm.request.disp[0].head[0].modeValidationParams.overrides =
+        NVKMS_MODE_VALIDATION_ALLOW_NON_EDID_MODES |
+        NVKMS_MODE_VALIDATION_NO_TOTAL_SIZE_CHECK;
+
+    sm.request.disp[0].head[0].flip.layer[0].surface.specified = NV_TRUE;
+    sm.request.disp[0].head[0].flip.layer[0].surface.handle[0] =
+        pNv->surface_handle;
+    sm.request.disp[0].head[0].flip.layer[0].minPresentInterval = 1;
+
+    if (nvkms_call(pNv->fd, NVKMS_IOCTL_SET_MODE, &sm, sizeof(sm)) != 0) {
+        return -1;
+    }
+
+    if (headStatus != NULL) {
+        *headStatus = (int)sm.reply.disp[0].head[0].status;
+    }
+    return (int)sm.reply.status;
+}

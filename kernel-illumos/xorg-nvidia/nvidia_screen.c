@@ -124,18 +124,22 @@ NVIDIAMapFramebuffer(ScrnInfoPtr pScrn)
 {
     NVIDIAPtr pNv = NVIDIAP(pScrn);
 
-    /* Allocate framebuffer in system memory for now */
-    pNv->fb = mmap(NULL, pNv->fb_size, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANON, -1, 0);
-
-    if (pNv->fb == MAP_FAILED) {
+    /* Scanout surfaces must live in video memory (NVKMS requires it). */
+    memset(&pNv->rmfb, 0, sizeof(pNv->rmfb));
+    if (NVRmFbCreate(&pNv->rmfb, pNv->fb_size) != 0) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "Video memory framebuffer allocation failed: %s\n",
+                   pNv->rmfb.err);
         pNv->fb = NULL;
         return FALSE;
     }
 
+    pNv->fb = pNv->rmfb.map;
+
     xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-               "Mapped framebuffer: %zu bytes at %p\n",
-               pNv->fb_size, pNv->fb);
+               "Mapped video memory framebuffer: %zu bytes at %p "
+               "(allocated %zu)\n",
+               pNv->fb_size, pNv->fb, pNv->rmfb.size);
 
     return TRUE;
 }
@@ -148,8 +152,11 @@ NVIDIAUnmapFramebuffer(ScrnInfoPtr pScrn)
 {
     NVIDIAPtr pNv = NVIDIAP(pScrn);
 
-    if (pNv->fb) {
-        munmap(pNv->fb, pNv->fb_size);
-        pNv->fb = NULL;
+    /* The surface refers to the buffer, so drop it first. */
+    NVIDIAUnregisterSurface(pNv);
+
+    if (pNv->rmfb.active) {
+        NVRmFbDestroy(&pNv->rmfb);
     }
+    pNv->fb = NULL;
 }

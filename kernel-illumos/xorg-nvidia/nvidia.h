@@ -16,6 +16,7 @@
 #include <nvtypes.h>
 #include "nvkms-api.h"
 #include "nvkms-ioctl.h"
+#include "nvidia_rm.h"
 
 /* Driver name */
 #define NVIDIA_DRIVER_NAME "nvidia"
@@ -43,6 +44,11 @@ typedef struct {
     int fb_width;
     int fb_height;
     int fb_pitch;
+
+    /* Video memory scanout buffer (RM client, mapping, export fd) */
+    NVRmFb rmfb;
+    NvKmsSurfaceHandle surface_handle;
+    Bool owns_display;               /* GRAB_OWNERSHIP succeeded */
 
     /* Current mode */
     DisplayModePtr current_mode;
@@ -85,5 +91,10 @@ Bool NVIDIAAllocDevice(NVIDIAPtr pNv);
 Bool NVIDIAQueryDisp(NVIDIAPtr pNv);
 Bool NVIDIAGrabOwnership(NVIDIAPtr pNv);
 void NVIDIAReleaseOwnership(NVIDIAPtr pNv);
+Bool NVIDIARegisterSurface(NVIDIAPtr pNv);
+void NVIDIAUnregisterSurface(NVIDIAPtr pNv);
+/* Returns NVKMS set-mode status as an int; 0 is success, -1 is an ioctl failure. */
+int  NVIDIASetModeRequest(NVIDIAPtr pNv, DisplayModePtr mode, NvU32 dpyId,
+                          int *headStatus);
 
 #endif /* _NVIDIA_H_ */

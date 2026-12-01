@@ -2,7 +2,7 @@
 
 DRIVER = nvidia_drv.so
 
-SRCS = nvidia_driver.c nvidia_screen.c nvidia_mode.c nvidia_nvkms.c
+SRCS = nvidia_driver.c nvidia_screen.c nvidia_mode.c nvidia_nvkms.c nvidia_rm.c
 OBJS = $(SRCS:.c=.o)
 
 # Compiler and flags
@@ -14,6 +14,9 @@ CFLAGS = -m64 -fPIC -O2 -Wall -Wno-unused-variable \
          -I../../src/common/sdk/nvidia/inc \
          -I../../src/common/sdk/nvidia/inc/hw \
          -I../../src/common/inc \
+         -I../../src/nvidia/arch/nvalloc/unix/include \
+         -I../../src/nvidia/arch/nvalloc/common/inc \
+         -I../../kernel-open/common/inc \
          -I../../kernel-open/nvidia-modeset
 
 # Linker flags
