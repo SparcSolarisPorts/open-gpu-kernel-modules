@@ -164,6 +164,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     memset(f, 0, sizeof (*f));
     f->active = 1;
     f->ctl_fd = -1;
+    f->map_fd = -1;
     f->export_fd = -1;
     f->size = size;
 
@@ -174,6 +175,15 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     f->export_fd = open("/dev/nvidiactl", O_RDWR);
     if (f->export_fd < 0)
         FAIL(f, "open /dev/nvidiactl (export): %s", strerror(errno));
+
+    /*
+     * Video memory is a BAR mapping, so the kernel resolves the mapping fd as
+     * a GPU node instance (not the control node). Each mapping needs its own
+     * open instance.
+     */
+    f->map_fd = open("/dev/nvidia0", O_RDWR);
+    if (f->map_fd < 0)
+        FAIL(f, "open /dev/nvidia0 (map): %s", strerror(errno));
 
     memset(&ap, 0, sizeof (ap));
     ap.processID = (NvU32)getpid();
@@ -226,18 +236,18 @@ NVRmFbCreate(NVRmFb *f, size_t size)
      * mmap context created by the ioctl provides the user mapping.
      */
     m.params.flags = 0;
-    m.fd = f->ctl_fd;
+    m.fd = f->map_fd;
     if (rm_ioctl(f->ctl_fd, NV_ESC_RM_MAP_MEMORY, &m, sizeof (m)) != 0)
         FAIL(f, "map memory: ioctl errno %d (%s)", errno, strerror(errno));
     if (m.params.status != NV_OK)
         FAIL(f, "map memory: rm status 0x%08x", (unsigned int)m.params.status);
 
     off = (off_t)(NvUPtr)NvP64_VALUE(m.params.pLinearAddress);
-    f->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, f->ctl_fd,
+    f->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, f->map_fd,
         off);
     if (f->map == MAP_FAILED && off != 0)
         f->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
-            f->ctl_fd, 0);
+            f->map_fd, 0);
     if (f->map == MAP_FAILED) {
         f->map = NULL;
         FAIL(f, "mmap vidmem (rm offset 0x%llx): %s",
@@ -290,9 +300,12 @@ NVRmFbDestroy(NVRmFb *f)
     }
     if (f->export_fd >= 0)
         close(f->export_fd);
+    if (f->map_fd >= 0)
+        close(f->map_fd);
     if (f->ctl_fd >= 0)
         close(f->ctl_fd);
     f->export_fd = -1;
+    f->map_fd = -1;
     f->ctl_fd = -1;
     f->hClient = 0;
     f->active = 0;

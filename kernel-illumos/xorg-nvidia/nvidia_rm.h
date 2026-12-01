@@ -14,7 +14,8 @@
 
 typedef struct {
     int active;        /* set once NVRmFbCreate has started */
-    int ctl_fd;        /* RM client fd; also the CPU mapping fd */
+    int ctl_fd;        /* RM client fd (ioctls only) */
+    int map_fd;        /* /dev/nvidia0 instance carrying the CPU mapping */
     int export_fd;     /* export target, handed to NVKMS REGISTER_SURFACE */
     NvU32 hClient;
     NvU32 hDevice;
