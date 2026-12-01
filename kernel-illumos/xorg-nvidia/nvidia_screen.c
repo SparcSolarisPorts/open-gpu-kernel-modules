@@ -7,6 +7,11 @@
 #include "micmap.h"
 #include "shadow.h"
 #include <sys/mman.h>
+#include <unistd.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <time.h>
 
 /*
  * CloseScreen wrapper
@@ -66,6 +71,39 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
     if (!NVIDIAModeInit(pScrn, pScrn->currentMode)) {
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Mode init failed\n");
         return FALSE;
+    }
+
+    /* TEMP diagnostic: NV_LANE_TEST=1 shows which byte lane drives which colour */
+    if (getenv("NV_LANE_TEST")) {
+        volatile uint32_t *w = (volatile uint32_t *)pNv->fb;
+        int lane;
+        size_t i, y, npix = pNv->fb_size / 4;
+        size_t ppr = pNv->fb_pitch / 4;
+        size_t rows = pNv->fb_size / pNv->fb_pitch;
+
+        for (lane = 0; lane < 4; lane++) {
+            unsigned char tmp[4] = { 0, 0, 0, 0 };
+            uint32_t val;
+            time_t t0 = time(NULL);
+
+            tmp[lane] = 0xff;
+            memcpy(&val, tmp, 4);   /* memory byte `lane` = 0xff, any endianness */
+            for (i = 0; i < npix; i++)
+                w[i] = val;
+            xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                       "LANE TEST: byte %d of each pixel = 0xff (fill took %ld s, holding 10 s)\n",
+                       lane, (long)(time(NULL) - t0));
+            sleep(10);
+        }
+
+        /* Stride test: even rows white, odd rows black. A wrong stride shears this. */
+        for (y = 0; y < rows; y++)
+            for (i = 0; i < ppr; i++)
+                w[y * ppr + i] = (y & 1) ? 0x00000000 : 0xffffffff;
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                   "LANE TEST: stride stage, alternating white/black rows (pitch %d, %lu rows), holding 10 s\n",
+                   (int)pNv->fb_pitch, (unsigned long)rows);
+        sleep(10);
     }
 
     /* Set up mipointer */
