@@ -58,7 +58,8 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
                "FB diag: virtual %dx%d, mode %dx%d, pitch %d bytes (%d px), "
                "size %zu, bpp %d depth %d\n",
                pScrn->virtualX, pScrn->virtualY,
-               pScrn->currentMode->HDisplay, pScrn->currentMode->VDisplay,
+               pScrn->currentMode ? pScrn->currentMode->HDisplay : -1,
+               pScrn->currentMode ? pScrn->currentMode->VDisplay : -1,
                pNv->fb_pitch, pNv->fb_pitch / 4, (size_t)pNv->fb_size,
                pScrn->bitsPerPixel, pScrn->depth);
 

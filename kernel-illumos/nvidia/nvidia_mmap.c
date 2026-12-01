@@ -408,6 +408,16 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
         acc.devacc_attr_dataorder = DDI_STRICTORDER_ACC;
     }
 
+#if defined(__sparc)
+    /*
+     * The display engine reads little-endian pixels; the CPU here is
+     * big-endian. Have the MMU byte-swap accesses to the framebuffer BAR so
+     * 32-bit stores of 0xAARRGGBB land as BB GG RR AA.
+     */
+    if (IS_FB_OFFSET(nv, access_start, access_len))
+        acc.devacc_attr_endian_flags = DDI_STRUCTURE_LE_ACC;
+#endif
+
     /* Only ranges inside one of this GPU's BARs may be mapped. */
     for (bar = 0; bar < NV_GPU_NUM_BARS; bar++)
     {
