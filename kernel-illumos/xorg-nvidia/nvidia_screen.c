@@ -108,8 +108,11 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
 
     /* Set up mipointer */
     miClearVisualTypes();
-    if (!miSetVisualTypes(pScrn->depth, miGetDefaultVisualMask(pScrn->depth),
-                          pScrn->rgbBits, pScrn->defaultVisual)) {
+    if (!miSetVisualTypesAndMasks(pScrn->depth,
+                          miGetDefaultVisualMask(pScrn->depth),
+                          pScrn->rgbBits, TrueColor,
+                          pScrn->mask.red, pScrn->mask.green,
+                          pScrn->mask.blue)) {
         return FALSE;
     }
 

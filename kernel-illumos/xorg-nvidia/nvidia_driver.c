@@ -228,8 +228,13 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
 
     /* TrueColor channel layout and default visual */
     {
-        rgb zeros = { 0, 0, 0 };
-        if (!xf86SetWeight(pScrn, zeros, zeros))
+        /*
+         * Scanout memory is B,G,R,A bytes.  SPARC is big-endian, so a 32-bit
+         * store puts blue in the top byte: word = 0xBBGGRRAA.
+         */
+        rgb weight = { 8, 8, 8 };
+        rgb mask = { 0x0000FF00, 0x00FF0000, 0xFF000000 };
+        if (!xf86SetWeight(pScrn, weight, mask))
             return FALSE;
     }
     if (!xf86SetDefaultVisual(pScrn, -1)) {
