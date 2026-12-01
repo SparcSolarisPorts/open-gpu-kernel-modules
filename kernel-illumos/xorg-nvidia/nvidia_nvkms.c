@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <string.h>
+#include <errno.h>
 #include <sys/ioctl.h>
 
 /* Same as in nvkmsprobe */
@@ -262,6 +263,26 @@ NVIDIASetModeRequest(NVIDIAPtr pNv, DisplayModePtr mode, NvU32 dpyId,
     sm.request.disp[0].head[0].flip.layer[0].minPresentInterval = 1;
 
     if (nvkms_call(pNv->fd, NVKMS_IOCTL_SET_MODE, &sm, sizeof(sm)) != 0) {
+        int e = errno;
+
+        /*
+         * NVKMS makes the ioctl fail (EPERM) when the mode set is refused,
+         * but it still copies the reply out, and the reply says why.
+         */
+        xf86Msg(X_ERROR,
+                "NVIDIA: SET_MODE ioctl failed: errno %d (%s); reply status %d, "
+                "head status %d; mode %dx%d clock %d kHz flags 0x%x "
+                "(timings H %d %d %d %d, V %d %d %d %d)\n",
+                e, strerror(e), (int)sm.reply.status,
+                (int)sm.reply.disp[0].head[0].status,
+                mode->HDisplay, mode->VDisplay, mode->Clock,
+                (unsigned int)mode->Flags,
+                mode->HDisplay, mode->HSyncStart, mode->HSyncEnd,
+                mode->HTotal, mode->VDisplay, mode->VSyncStart,
+                mode->VSyncEnd, mode->VTotal);
+        if (headStatus != NULL) {
+            *headStatus = (int)sm.reply.disp[0].head[0].status;
+        }
         return -1;
     }
 
