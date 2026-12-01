@@ -1521,6 +1521,53 @@ _kgspProcessEccNotifier
     }
 }
 
+#if NVCPU_IS_BIG_ENDIAN
+//
+// The GSP writes the eventData of a POST_EVENT in little-endian order, and the
+// callbacks that consume it (NVKMS, gpuNotifySubDeviceEvent) read it as native
+// structs of NvU32 (or NvU64) fields. Convert the notifiers whose layout is
+// known; report any other notifier that carries data once and leave it alone.
+//
+static void
+_kgspPostEventDataToHost(NvU32 notifyIndex, NvU8 *pData, NvU32 size)
+{
+    NvU32 words;
+    NvU32 i;
+
+    switch (notifyIndex)
+    {
+        // Nv2080HdcpStatusChangeNotification: displayId, hdcpStatusChangeNotif
+        case NV2080_NOTIFIERS_HDCP_STATUS_CHANGE:
+            words = 2;
+            break;
+
+        // Nv2080DpIrqNotification, Nv2080HdmiFrlRequestNotification: displayId
+        // Nv2080LpwrDifrPrefetchNotification: l2CacheSize
+        case NV2080_NOTIFIERS_DP_IRQ:
+        case NV2080_NOTIFIERS_HDMI_FRL_RETRAINING_REQUEST:
+        case NV2080_NOTIFIERS_LPWR_DIFR_PREFETCH_REQUEST:
+            words = 1;
+            break;
+
+        // Nv2080EccDbeNotification: NvU64 physAddress
+        case NV2080_NOTIFIERS_ECC_DBE:
+            if (size >= sizeof(NvU64))
+                _kgspRpcReverse(pData, sizeof(NvU64));
+            return;
+
+        default:
+            if (size != 0)
+                _kgspRpcReportUnconvertedParams("event data", notifyIndex, size);
+            return;
+    }
+
+    for (i = 0; (i < words) && (((i + 1) * sizeof(NvU32)) <= size); i++)
+        _kgspRpcReverse(pData + (i * sizeof(NvU32)), sizeof(NvU32));
+}
+#endif // NVCPU_IS_BIG_ENDIAN
+
+static NV_STATUS _kgspRpcPostEventWithData(OBJGPU *pGpu, OBJRPC *pRpc, void *pEventData);
+
 /*!
  * Receive an event notification from GSP-RM.
  *
@@ -1534,6 +1581,47 @@ _kgspRpcPostEvent
 (
     OBJGPU *pGpu,
     OBJRPC *pRpc
+)
+{
+#if NVCPU_IS_BIG_ENDIAN
+    //
+    // eventData[] follows the 1-byte bNotifyList, so it starts at offset 29 of
+    // the message and is not aligned for the NvU32 and NvU64 reads that the
+    // callbacks do through struct casts. x86 tolerates that; SPARC traps
+    // (alignment error in the HDCP callback when Xorg exited). Give the
+    // callbacks an aligned, zero-padded copy in host byte order instead.
+    //
+    rpc_post_event_v17_00 *rpc_params = &rpcGetVgpuMessageData(pRpc)->post_event_v;
+    rpc_message_header_v *pHdr = rpcGetVgpuMessageHeader(pRpc);
+    NvU32 offset = NV_OFFSETOF(rpc_post_event_v17_00, eventData);
+    NvU32 avail = (pHdr->length > (sizeof(*pHdr) + offset)) ?
+                      (NvU32)(pHdr->length - sizeof(*pHdr) - offset) : 0;
+    NvU32 size = NV_MIN(rpc_params->eventDataSize, avail);   // never read past the message
+    NvU8 *pCopy = portMemAllocNonPaged(size + sizeof(NvU64));
+    NV_STATUS status;
+
+    NV_ASSERT_OR_RETURN(pCopy != NULL, NV_ERR_NO_MEMORY);
+
+    portMemSet(pCopy, 0, size + sizeof(NvU64));
+    if (size > 0)
+        portMemCopy(pCopy, size, rpc_params->eventData, size);
+    _kgspPostEventDataToHost(rpc_params->notifyIndex, pCopy, size);
+
+    status = _kgspRpcPostEventWithData(pGpu, pRpc, pCopy);
+    portMemFree(pCopy);
+    return status;
+#else
+    return _kgspRpcPostEventWithData(pGpu, pRpc,
+        rpcGetVgpuMessageData(pRpc)->post_event_v.eventData);
+#endif
+}
+
+static NV_STATUS
+_kgspRpcPostEventWithData
+(
+    OBJGPU *pGpu,
+    OBJRPC *pRpc,
+    void   *pEventData
 )
 {
     rpc_post_event_v17_00 *rpc_params = &rpcGetVgpuMessageData(pRpc)->post_event_v;
@@ -1559,7 +1647,7 @@ _kgspRpcPostEvent
             {
                 case NV2080_NOTIFIERS_ECC_DBE:
                 {
-                    _kgspProcessEccNotifier(pGpu, rpc_params->eventData);
+                    _kgspProcessEccNotifier(pGpu, pEventData);
                     break;
                 }
             }
@@ -1575,7 +1663,7 @@ _kgspRpcPostEvent
         {
             // Subdevice notifications might require additional handling
             gpuNotifySubDeviceEvent(pGpu, rpc_params->notifyIndex,
-                rpc_params->eventData, rpc_params->eventDataSize,
+                pEventData, rpc_params->eventDataSize,
                 rpc_params->data, rpc_params->info16);
         }
         else
@@ -1586,7 +1674,7 @@ _kgspRpcPostEvent
                     rpc_params->notifyIndex,
                     rpc_params->data,
                     rpc_params->info16,
-                    rpc_params->eventData,
+                    pEventData,
                     rpc_params->eventDataSize));
         }
     }
