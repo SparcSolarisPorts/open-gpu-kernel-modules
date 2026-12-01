@@ -35,7 +35,7 @@
 #define NVRM_H_DEVICE  0xde100001U
 #define NVRM_H_MEMORY  0xde100002U
 #define NVRM_HEAP_OWNER 0x4e564458U     /* 'NVDX' */
-#define NVRM_ALIGNMENT  0x1000U
+#define NVRM_ALIGNMENT  0x10000U        /* 64 KB: >= SPARC 8 KB MMU page */
 
 #define NVP_IOWR(nr, size)                                          \
     (0xc0000000U | ((unsigned int)(size) << 16) |                   \
@@ -160,13 +160,19 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     nvrm_map_params_t m;
     off_t off;
     unsigned int i;
+    /*
+     * The CPU mapping goes through devmap, which on SPARC works in 8 KB MMU
+     * pages and rejects ranges that are not a multiple of that. Round the
+     * allocation up to the 64 KB GPU big page so both sides are aligned.
+     */
+    size_t asize = (size + (NVRM_ALIGNMENT - 1)) & ~((size_t)NVRM_ALIGNMENT - 1);
 
     memset(f, 0, sizeof (*f));
     f->active = 1;
     f->ctl_fd = -1;
     f->map_fd = -1;
     f->export_fd = -1;
-    f->size = size;
+    f->size = asize;
 
     f->stage = "open /dev/nvidiactl";
     f->ctl_fd = open("/dev/nvidiactl", O_RDWR);
@@ -224,7 +230,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
 
     f->hMemory = NVRM_H_MEMORY;
     f->stage = "alloc vidmem";
-    if (alloc_vidmem(f, size) != 0)
+    if (alloc_vidmem(f, asize) != 0)
         goto fail;
 
     /* CPU mapping through the RM, then mmap on the same fd. */
@@ -234,7 +240,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     m.params.hDevice = f->hDevice;
     m.params.hMemory = f->hMemory;
     m.params.offset = 0;
-    m.params.length = size;
+    m.params.length = asize;
     /*
      * Unprivileged RM clients must not request MEM_SPACE_USER
      * (rmapiValidateKernelMapping returns NV_ERR_INVALID_FLAGS); the
@@ -248,16 +254,20 @@ NVRmFbCreate(NVRmFb *f, size_t size)
         FAIL(f, "map memory: rm status 0x%08x", (unsigned int)m.params.status);
 
     f->stage = "mmap vidmem";
+    /*
+     * The Solaris devmap path treats the mmap offset as an offset into the
+     * mapping the RM just set up (nv_devmap_devmem), so it must be 0. The
+     * linear address the RM returned is only useful in messages.
+     */
     off = (off_t)(NvUPtr)NvP64_VALUE(m.params.pLinearAddress);
-    f->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, f->map_fd,
-        off);
-    if (f->map == MAP_FAILED && off != 0)
-        f->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
-            f->map_fd, 0);
+    f->map = mmap(NULL, asize, PROT_READ | PROT_WRITE, MAP_SHARED, f->map_fd,
+        0);
     if (f->map == MAP_FAILED) {
+        int e = errno;
+
         f->map = NULL;
-        FAIL(f, "mmap vidmem (rm offset 0x%llx): %s",
-            (unsigned long long)off, strerror(errno));
+        FAIL(f, "mmap vidmem len 0x%llx offset 0 (rm linear 0x%llx): %s",
+            (unsigned long long)asize, (unsigned long long)off, strerror(e));
     }
 
     f->stage = "export object to fd";

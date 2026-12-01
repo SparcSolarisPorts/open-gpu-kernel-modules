@@ -356,7 +356,14 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
 
     if (off < 0 || (NvU64)off + len < (NvU64)off ||
         (NvU64)off + len > memareaSize(mmap_context->memArea))
+    {
+        nv_printf(NV_DBG_ERRORS,
+            "NVRM: devmap: ENXIO beyond memArea: off 0x%llx len 0x%llx "
+            "memAreaSize 0x%llx\n", (unsigned long long)off,
+            (unsigned long long)len,
+            (unsigned long long)memareaSize(mmap_context->memArea));
         return (ENXIO);
+    }
 
     for (i = 0; i < mmap_context->memArea.numRanges; i++)
     {
@@ -372,7 +379,16 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
     }
 
     if (size == 0 || (start & MMU_PAGEOFFSET) != 0 || (size & MMU_PAGEOFFSET) != 0)
+    {
+        nv_printf(NV_DBG_ERRORS,
+            "NVRM: devmap: ENXIO range check: off 0x%llx len 0x%llx start 0x%llx "
+            "size 0x%llx numRanges %u memAreaSize 0x%llx\n",
+            (unsigned long long)off, (unsigned long long)len,
+            (unsigned long long)start, (unsigned long long)size,
+            (unsigned int)mmap_context->memArea.numRanges,
+            (unsigned long long)memareaSize(mmap_context->memArea));
         return (ENXIO);
+    }
 
     if (IS_REG_OFFSET(nv, access_start, access_len))
     {
@@ -402,10 +418,23 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
             break;
     }
     if (bar == NV_GPU_NUM_BARS)
+    {
+        nv_printf(NV_DBG_ERRORS,
+            "NVRM: devmap: ENXIO range 0x%llx+0x%llx is in no BAR "
+            "(bar1 0x%llx+0x%llx)\n", (unsigned long long)start,
+            (unsigned long long)size,
+            (unsigned long long)nv->bars[1].cpu_address,
+            (unsigned long long)nv->bars[1].size);
         return (ENXIO);
+    }
 
     if (nv_bar_rnumber(nvis->dip, nv->bars[bar].offset, &rnumber) != DDI_SUCCESS)
+    {
+        nv_printf(NV_DBG_ERRORS,
+            "NVRM: devmap: ENXIO no reg entry for BAR %u config offset 0x%x\n",
+            (unsigned int)bar, (unsigned int)nv->bars[bar].offset);
         return (ENXIO);
+    }
 
     sema_p(&nvis->mmap_lock);
     if (!nvis->safe_to_mmap)
