@@ -233,7 +233,7 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
          * store puts blue in the top byte: word = 0xBBGGRRAA.
          */
         rgb weight = { 8, 8, 8 };
-        rgb mask = { 0x0000FF00, 0x00FF0000, 0xFF000000 };
+        rgb mask = { 0xFF000000, 0x00FF0000, 0x0000FF00 };
         if (!xf86SetWeight(pScrn, weight, mask))
             return FALSE;
     }
