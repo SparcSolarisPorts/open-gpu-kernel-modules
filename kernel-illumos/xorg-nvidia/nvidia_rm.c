@@ -220,7 +220,12 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     m.params.hMemory = f->hMemory;
     m.params.offset = 0;
     m.params.length = size;
-    m.params.flags = (NvU32)NVOS33_FLAGS_MEM_SPACE_USER << 14;
+    /*
+     * Unprivileged RM clients must not request MEM_SPACE_USER
+     * (rmapiValidateKernelMapping returns NV_ERR_INVALID_FLAGS); the
+     * mmap context created by the ioctl provides the user mapping.
+     */
+    m.params.flags = 0;
     m.fd = f->ctl_fd;
     if (rm_ioctl(f->ctl_fd, NV_ESC_RM_MAP_MEMORY, &m, sizeof (m)) != 0)
         FAIL(f, "map memory: ioctl errno %d (%s)", errno, strerror(errno));
