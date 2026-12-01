@@ -27,7 +27,7 @@ all: $(DRIVER)
 $(DRIVER): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS)
 
-%.o: %.c nvidia.h
+%.o: %.c nvidia.h nvidia_rm.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

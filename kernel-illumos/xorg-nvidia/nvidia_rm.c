@@ -168,6 +168,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     f->export_fd = -1;
     f->size = size;
 
+    f->stage = "open /dev/nvidiactl";
     f->ctl_fd = open("/dev/nvidiactl", O_RDWR);
     if (f->ctl_fd < 0)
         FAIL(f, "open /dev/nvidiactl: %s", strerror(errno));
@@ -185,6 +186,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     if (f->map_fd < 0)
         FAIL(f, "open /dev/nvidia0 (map): %s", strerror(errno));
 
+    f->stage = "alloc root client";
     memset(&ap, 0, sizeof (ap));
     ap.processID = (NvU32)getpid();
     memset(&root, 0, sizeof (root));
@@ -199,6 +201,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     if (f->hClient == 0)
         FAIL(f, "alloc root returned no client handle");
 
+    f->stage = "get probed ids / attach / alloc device";
     memset(&probed, 0, sizeof (probed));
     if (rm_control(f, f->hClient, NV0000_CTRL_CMD_GPU_GET_PROBED_IDS,
         &probed, sizeof (probed), "get probed ids") != 0)
@@ -220,10 +223,12 @@ NVRmFbCreate(NVRmFb *f, size_t size)
         goto fail;
 
     f->hMemory = NVRM_H_MEMORY;
+    f->stage = "alloc vidmem";
     if (alloc_vidmem(f, size) != 0)
         goto fail;
 
     /* CPU mapping through the RM, then mmap on the same fd. */
+    f->stage = "NV_ESC_RM_MAP_MEMORY";
     memset(&m, 0, sizeof (m));
     m.params.hClient = f->hClient;
     m.params.hDevice = f->hDevice;
@@ -242,6 +247,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
     if (m.params.status != NV_OK)
         FAIL(f, "map memory: rm status 0x%08x", (unsigned int)m.params.status);
 
+    f->stage = "mmap vidmem";
     off = (off_t)(NvUPtr)NvP64_VALUE(m.params.pLinearAddress);
     f->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, f->map_fd,
         off);
@@ -254,6 +260,7 @@ NVRmFbCreate(NVRmFb *f, size_t size)
             (unsigned long long)off, strerror(errno));
     }
 
+    f->stage = "export object to fd";
     memset(&exp, 0, sizeof (exp));
     exp.object.type = NV0000_CTRL_OS_UNIX_EXPORT_OBJECT_TYPE_RM;
     exp.object.data.rmObject.hDevice = f->hDevice;
@@ -270,8 +277,17 @@ NVRmFbCreate(NVRmFb *f, size_t size)
 fail:
     {
         char keep[sizeof (f->err)];
+        const char *stage = (f->stage != NULL) ? f->stage : "?";
+        int saved_errno = errno;
 
+        /* Never hand back an empty reason. */
+        if (f->err[0] == '\0')
+            snprintf(f->err, sizeof (f->err),
+                "failed at stage '%s' (errno %d: %s), no reason recorded",
+                stage, saved_errno, strerror(saved_errno));
         memcpy(keep, f->err, sizeof (keep));
+        /* stderr ends up in the file Xorg's stdout/stderr is redirected to. */
+        fprintf(stderr, "nvidia_rm: stage '%s': %s\n", stage, keep);
         NVRmFbDestroy(f);
         memcpy(f->err, keep, sizeof (keep));
     }

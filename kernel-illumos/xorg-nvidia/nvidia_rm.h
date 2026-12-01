@@ -22,6 +22,7 @@ typedef struct {
     NvU32 hMemory;
     void *map;         /* CPU mapping of the vidmem buffer */
     size_t size;
+    const char *stage; /* step in progress, for failure reports */
     char err[192];     /* reason for the last failure */
 } NVRmFb;
 
