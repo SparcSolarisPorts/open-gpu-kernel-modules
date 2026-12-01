@@ -54,6 +54,13 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
     pNv->fb_height = pScrn->virtualY;
     pNv->fb_pitch = ((pNv->fb_width * 4) + 255) & ~255;  /* 256-byte aligned */
     pNv->fb_size = pNv->fb_pitch * pNv->fb_height;
+    xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+               "FB diag: virtual %dx%d, mode %dx%d, pitch %d bytes (%d px), "
+               "size %zu, bpp %d depth %d\n",
+               pScrn->virtualX, pScrn->virtualY,
+               pScrn->currentMode->HDisplay, pScrn->currentMode->VDisplay,
+               pNv->fb_pitch, pNv->fb_pitch / 4, (size_t)pNv->fb_size,
+               pScrn->bitsPerPixel, pScrn->depth);
 
     /* Allocate framebuffer memory */
     if (!NVIDIAMapFramebuffer(pScrn)) {
