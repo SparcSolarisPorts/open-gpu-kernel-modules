@@ -416,6 +416,13 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
      */
     if (IS_FB_OFFSET(nv, access_start, access_len))
         acc.devacc_attr_endian_flags = DDI_STRUCTURE_LE_ACC;
+    /* DIAG: remove after the endian check. */
+    nv_printf(NV_DBG_ERRORS,
+        "NVRM: devmap DIAG: access 0x%llx+0x%llx fb=%d reg=%d le=%d\n",
+        (unsigned long long)access_start, (unsigned long long)access_len,
+        (int)IS_FB_OFFSET(nv, access_start, access_len),
+        (int)IS_REG_OFFSET(nv, access_start, access_len),
+        (int)(acc.devacc_attr_endian_flags == DDI_STRUCTURE_LE_ACC));
 #endif
 
     /* Only ranges inside one of this GPU's BARs may be mapped. */
