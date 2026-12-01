@@ -289,6 +289,15 @@ NVIDIASetModeRequest(NVIDIAPtr pNv, DisplayModePtr mode, NvU32 dpyId,
     m->timings.doubleScan = (mode->Flags & V_DBLSCAN) ? NV_TRUE : NV_FALSE;
     strncpy(m->name, mode->name ? mode->name : "mode", sizeof(m->name) - 1);
 
+    /*
+     * The size the head fetches from the surface. NVKMS rejects the mode
+     * (head status INVALID_MODE) when this is left at 0x0, because SET_MODE
+     * always passes it to nvConstructHwModeTimingsEvo(), which fails on a
+     * non-positive size (nvkms-evo.c). Scan out the whole visible area.
+     */
+    sm.request.disp[0].head[0].viewPortSizeIn.width = mode->HDisplay;
+    sm.request.disp[0].head[0].viewPortSizeIn.height = mode->VDisplay;
+
     sm.request.disp[0].head[0].modeValidationParams.overrides =
         NVKMS_MODE_VALIDATION_ALLOW_NON_EDID_MODES |
         NVKMS_MODE_VALIDATION_NO_TOTAL_SIZE_CHECK;
