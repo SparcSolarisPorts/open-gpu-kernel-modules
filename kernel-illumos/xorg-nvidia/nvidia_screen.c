@@ -81,6 +81,27 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
         return FALSE;
     }
 
+    /* DIAG: stride test pattern, independent of X drawing. Remove after use. */
+    {
+        extern unsigned int sleep(unsigned int);
+        uint32_t *px = (uint32_t *)pNv->fb;
+        int x, y, ppr = pNv->fb_pitch / 4;
+
+        for (y = 0; y < pNv->fb_height; y++) {
+            for (x = 0; x < pNv->fb_width; x++) {
+                uint32_t c = 0xff000000;
+                if (y % 64 == 0) c = 0xffff0000;
+                if (x == 0) c = 0xffffffff;
+                if (x == 640) c = 0xff00ff00;
+                if (x == pNv->fb_width - 1) c = 0xff0000ff;
+                px[(size_t)y * ppr + x] = c;
+            }
+        }
+        xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+                   "DIAG: stride test pattern written (%d px/row), pausing 600s\n", ppr);
+        sleep(600);
+    }
+
     /* Set up mipointer */
     miClearVisualTypes();
     if (!miSetVisualTypesAndMasks(pScrn->depth,
