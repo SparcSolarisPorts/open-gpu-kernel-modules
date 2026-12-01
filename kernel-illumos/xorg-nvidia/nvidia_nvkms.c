@@ -212,6 +212,42 @@ NVIDIAUnregisterSurface(NVIDIAPtr pNv)
 }
 
 /*
+ * SET_MODE only reports "invalid mode". Run the same mode through
+ * NVKMS_IOCTL_VALIDATE_MODE with verbose validation and log NVKMS's own
+ * explanation of which check rejected it.
+ */
+static void
+NVIDIAValidateModeDiag(NVIDIAPtr pNv, const struct NvKmsMode *mode,
+                       NvU32 dpyId, NvU32 overrides)
+{
+    static struct NvKmsValidateModeParams vm;
+    static char info[NVKMS_MODE_VALIDATION_MAX_INFO_STRING_LENGTH];
+
+    memset(&vm, 0, sizeof(vm));
+    memset(info, 0, sizeof(info));
+    vm.request.deviceHandle = pNv->device_handle;
+    vm.request.dispHandle = pNv->disp_handle;
+    vm.request.dpyId = nvNvU32ToDpyId(dpyId);
+    vm.request.modeValidation.verboseModeValidation = NV_TRUE;
+    vm.request.modeValidation.moreVerboseModeValidation = NV_TRUE;
+    vm.request.modeValidation.overrides = overrides;
+    vm.request.mode = *mode;
+    vm.request.infoStringSize = sizeof(info);
+    vm.request.pInfoString = nvKmsPointerToNvU64(info);
+
+    if (nvkms_call(pNv->fd, NVKMS_IOCTL_VALIDATE_MODE, &vm, sizeof(vm)) != 0) {
+        int e = errno;
+
+        xf86Msg(X_ERROR, "NVIDIA: VALIDATE_MODE ioctl failed: errno %d (%s)\n",
+                e, strerror(e));
+    }
+    info[sizeof(info) - 1] = '\0';
+    xf86Msg(X_ERROR, "NVIDIA: VALIDATE_MODE valid=%d, %u bytes of explanation:\n%s\n",
+            (int)vm.reply.valid, (unsigned int)vm.reply.infoStringLenWritten,
+            info);
+}
+
+/*
  * Set the mode on head 0 of disp 0 for one display, scanning out the
  * registered surface. Returns 0 on success, the NVKMS set-mode status
  * otherwise, or -1 if the ioctl itself failed.
@@ -283,6 +319,8 @@ NVIDIASetModeRequest(NVIDIAPtr pNv, DisplayModePtr mode, NvU32 dpyId,
         if (headStatus != NULL) {
             *headStatus = (int)sm.reply.disp[0].head[0].status;
         }
+        NVIDIAValidateModeDiag(pNv, m, dpyId,
+            sm.request.disp[0].head[0].modeValidationParams.overrides);
         return -1;
     }
 
