@@ -969,7 +969,7 @@ _init(void)
         return (ENOMEM);
     }
 
-    mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, (void *)ipltospl(LOCK_LEVEL));
+    mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, NULL);
     cv_init(&nv_global_cv, NULL, CV_DRIVER, NULL);
     rw_init(&nv_illumos_devices_lock, NULL, RW_DRIVER, NULL);
     rw_init(&nv_adapter_state_lock, NULL, RW_DRIVER, NULL);
