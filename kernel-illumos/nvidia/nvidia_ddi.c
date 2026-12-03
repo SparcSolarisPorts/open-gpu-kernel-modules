@@ -764,8 +764,11 @@ nvidia_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
     if (!nv_dip_is_pseudo(dip))
         dev_err(dip, CE_NOTE, "attach requested");
 
+    dev_err(dip, CE_NOTE, "attach: about to mutex_enter(&nv_global_lock)");
     mutex_enter(&nv_global_lock);
+    dev_err(dip, CE_NOTE, "attach: mutex acquired, calling nv_global_init");
     rc = nv_global_init(dip);
+    dev_err(dip, CE_NOTE, "attach: nv_global_init returned %d", rc);
     if (rc != 0)
     {
         dev_err(dip, CE_WARN, "attach: nv_global_init failed (%d)", rc);
