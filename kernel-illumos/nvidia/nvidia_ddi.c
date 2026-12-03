@@ -241,13 +241,19 @@ nv_global_fini(void)
  * RM starts when the first nvidia instance attaches, not at _init, so
  * nvidia-uvm checks this before it calls into RM.
  */
+static inline NvBool
+nv_rm_is_initialized_unlocked(void)
+{
+    return (nv_rm_initialized);
+}
+
 NvBool
 nv_rm_is_initialized(void)
 {
     NvBool ret;
 
     mutex_enter(&nv_global_lock);
-    ret = nv_rm_initialized;
+    ret = nv_rm_is_initialized_unlocked();
     mutex_exit(&nv_global_lock);
 
     return (ret);
