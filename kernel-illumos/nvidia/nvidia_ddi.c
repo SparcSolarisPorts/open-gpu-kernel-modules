@@ -188,20 +188,14 @@ nv_global_init(dev_info_t *dip)
     if (rc != 0)
         goto fail_nvlink;
 
-    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm (releasing lock)");
-    mutex_exit(&nv_global_lock);
-    dev_err(dip, CE_NOTE, "nv_global_init: lock released, calling rm_init_rm now");
+    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm");
     if (!rm_init_rm(sp))
     {
-        dev_err(dip, CE_WARN, "nv_global_init: rm_init_rm returned FALSE (failure)");
-        mutex_enter(&nv_global_lock);
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
         rc = EIO;
         goto fail_rm;
     }
-    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm returned TRUE (success), re-acquiring lock");
-    mutex_enter(&nv_global_lock);
-    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed (lock re-acquired)");
+    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed");
 
     nv_ctl_device.nv_state.os_state = &nv_ctl_device;
     nv_ctl_device.nv_state.flags = NV_FLAG_CONTROL;
@@ -975,7 +969,7 @@ _init(void)
         return (ENOMEM);
     }
 
-    mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, NULL);
+    mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, (void *)ipltospl(LOCK_LEVEL));
     cv_init(&nv_global_cv, NULL, CV_DRIVER, NULL);
     rw_init(&nv_illumos_devices_lock, NULL, RW_DRIVER, NULL);
     rw_init(&nv_adapter_state_lock, NULL, RW_DRIVER, NULL);
