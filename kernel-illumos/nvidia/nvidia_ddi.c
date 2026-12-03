@@ -183,14 +183,17 @@ nv_global_init(dev_info_t *dip)
     if (rc != 0)
         goto fail_nvlink;
 
-    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm");
+    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm (releasing lock)");
+    mutex_exit(&nv_global_lock);
     if (!rm_init_rm(sp))
     {
+        mutex_enter(&nv_global_lock);
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
         rc = EIO;
         goto fail_rm;
     }
-    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed");
+    mutex_enter(&nv_global_lock);
+    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed (lock re-acquired)");
 
     nv_ctl_device.nv_state.os_state = &nv_ctl_device;
     nv_ctl_device.nv_state.flags = NV_FLAG_CONTROL;
