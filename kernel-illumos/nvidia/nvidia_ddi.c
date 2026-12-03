@@ -134,24 +134,35 @@ nv_global_init(dev_info_t *dip)
 
     ASSERT(MUTEX_HELD(&nv_global_lock));
 
-    if (nv_rm_initialized)
-        return (0);
+    dev_err(dip, CE_NOTE, "nv_global_init: entered");
 
+    if (nv_rm_initialized)
+    {
+        dev_err(dip, CE_NOTE, "nv_global_init: already initialized, returning");
+        return (0);
+    }
+
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_registry_load");
     nv_registry_load(dip);
 
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_stack_alloc");
     if (nv_stack_alloc(&sp) != 0)
     {
         nv_registry_unload();
         return (ENOMEM);
     }
 
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_pci_handles_init");
     nv_pci_handles_init();
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_dma_init");
     nv_dma_init();
 
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_queue_init");
     rc = nv_queue_init(&nv_global_queue, "nvidia_queue");
     if (rc != 0)
         goto fail_queue;
 
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_caps_init");
     rc = nv_caps_init();
     if (rc != 0)
     {
@@ -159,6 +170,7 @@ nv_global_init(dev_info_t *dip)
         goto fail_caps;
     }
 
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nv_caps_imex_init");
     rc = nv_caps_imex_init();
     if (rc != 0)
     {
@@ -166,17 +178,19 @@ nv_global_init(dev_info_t *dip)
         goto fail_imex;
     }
 
+    dev_err(dip, CE_NOTE, "nv_global_init: calling nvlink_drivers_init");
     rc = nvlink_drivers_init();
     if (rc != 0)
         goto fail_nvlink;
 
-
+    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm");
     if (!rm_init_rm(sp))
     {
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
         rc = EIO;
         goto fail_rm;
     }
+    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed");
 
     nv_ctl_device.nv_state.os_state = &nv_ctl_device;
     nv_ctl_device.nv_state.flags = NV_FLAG_CONTROL;
