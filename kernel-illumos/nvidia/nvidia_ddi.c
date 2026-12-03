@@ -138,13 +138,6 @@ nv_global_init(dev_info_t *dip)
 
     dev_err(dip, CE_NOTE, "nv_global_init: entered");
 
-    /* Wait if another thread is already initializing */
-    while (nv_rm_initializing)
-    {
-        dev_err(dip, CE_NOTE, "nv_global_init: waiting for concurrent init to complete");
-        cv_wait(&nv_global_cv, &nv_global_lock);
-    }
-
     if (nv_rm_initialized)
     {
         dev_err(dip, CE_NOTE, "nv_global_init: already initialized, returning");
@@ -807,6 +800,14 @@ nvidia_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
     dev_err(dip, CE_NOTE, "attach: about to mutex_enter(&nv_global_lock)");
     mutex_enter(&nv_global_lock);
+
+    /* Wait if another thread is already initializing RM */
+    while (nv_rm_initializing)
+    {
+        dev_err(dip, CE_NOTE, "attach: waiting for concurrent RM init to complete");
+        cv_wait(&nv_global_cv, &nv_global_lock);
+    }
+
     dev_err(dip, CE_NOTE, "attach: mutex acquired, calling nv_global_init");
     rc = nv_global_init(dip);
     dev_err(dip, CE_NOTE, "attach: nv_global_init returned %d", rc);
