@@ -416,15 +416,16 @@ nv_attach_gpu(dev_info_t *dip)
     class = pci_config_get8(cfg, PCI_CONF_BASCLASS);
     subclass = pci_config_get8(cfg, PCI_CONF_SUBCLASS);
 
-    dev_err(dip, CE_NOTE, "attach: config space reads vendor 0x%x device 0x%x "
-        "class 0x%x subclass 0x%x", vendor, device, class, subclass);
-
     if (nv_pci_dip_bdf(dip, &bus, &slot, &func) != DDI_SUCCESS)
     {
         dev_err(dip, CE_WARN, "attach: nv_pci_dip_bdf failed");
         pci_config_teardown(&cfg);
         return (DDI_FAILURE);
     }
+
+    dev_err(dip, CE_NOTE, "attach: config space reads vendor 0x%x device 0x%x "
+        "class 0x%x subclass 0x%x, BDF %02x:%02x.%x", vendor, device, class, subclass,
+        bus, slot, func);
 
     if (nv_stack_alloc(&sp) != 0)
     {
@@ -433,11 +434,14 @@ nv_attach_gpu(dev_info_t *dip)
         return (DDI_FAILURE);
     }
 
+    dev_err(dip, CE_NOTE, "attach: calling rm_wait_for_bar_firewall...");
     if (!rm_wait_for_bar_firewall(sp, 0, bus, slot, func, device, subdevice))
     {
+        dev_err(dip, CE_WARN, "attach: rm_wait_for_bar_firewall failed (timeout or hw not ready)");
         nv_printf(NV_DBG_ERRORS, "NVRM: failed to wait for bar firewall to lower\n");
         goto fail_early;
     }
+    dev_err(dip, CE_NOTE, "attach: rm_wait_for_bar_firewall returned success");
 
     if (!rm_is_supported_pci_device(class, subclass, vendor, device,
             subvendor, subdevice, NV_FALSE))

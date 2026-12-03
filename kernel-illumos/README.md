@@ -44,7 +44,82 @@ names listed above.
 
 GSP firmware is not part of this repository. Copy `gsp_*.bin` from the
 `firmware/` directory of the matching NVIDIA Linux driver package into
-`/kernel/firmware/nvidia/<version>/`.
+`/kernel/firmware/nvidia/<version>/`. On Solaris, `get-gsp-firmware.sh` does
+this for you.
+
+### Installing on Solaris 11.4 (SPARC)
+
+`nvtest.sh load` loads the modules from `/tmp` through lofs mounts. Those
+mounts are gone after a reboot, so a permanent install has to copy the files
+into `/kernel/drv`. `gmake install` is not enough on Solaris: it copies only
+`nvidia` and `nvidia.conf`, because `nvidia_modeset` is not part of `all`
+there, and it does not run `add_drv`. Install by hand, from `kernel-illumos`,
+one step at a time, and check each step's output.
+
+1. Create a rollback point, and end any `nvtest.sh` trial. Do not copy onto
+   the `/kernel/drv` paths while the trial's lofs mounts are still in place.
+
+       sudo beadm create pre-nvidia-install
+       cd ~/git/open-gpu-kernel-modules/kernel-illumos
+       sudo ./nvtest.sh revert
+       sudo ./nvtest.sh status          # must say "no trial active"
+       modinfo | grep nvidia            # must print nothing
+
+   If `revert` cannot remove a mount, reboot and run `revert` again.
+
+2. Build. All three files must exist before you go on.
+
+       gmake
+       gmake modeset
+       D=$PWD/_out/SunOS_sparcv9
+       ls -l $D/nvidia.kmod $D/nvidia_modeset.kmod $D/nvidia.aliases
+
+3. Copy the modules and their `.conf` files.
+
+       sudo mkdir -p /kernel/drv/sparcv9
+       sudo cp $D/nvidia.kmod /kernel/drv/sparcv9/nvidia
+       sudo cp $D/nvidia_modeset.kmod /kernel/drv/sparcv9/nvidia_modeset
+       sudo cp nvidia/nvidia.conf /kernel/drv/nvidia.conf
+       sudo cp nvidia-modeset/nvidia_modeset.conf /kernel/drv/nvidia_modeset.conf
+       sudo chmod 755 /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset
+       sudo chmod 644 /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
+       ls -l /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset \
+           /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
+
+   Every file must have a non-zero size. A zero-size file causes the "unable
+   to determine file size" boot error.
+
+4. Check that the GSP firmware is present, and fetch it if not.
+
+       ls -l /kernel/firmware/nvidia/*/
+       ./get-gsp-firmware.sh
+
+5. Register the drivers and rebuild the boot archive.
+
+       sudo add_drv -m '* 0666 root sys' -i "$(tr '\n' ' ' < $D/nvidia.aliases)" nvidia
+       sudo add_drv -m '* 0666 root sys' nvidia_modeset
+       sudo bootadm update-archive
+
+6. Build and install the Xorg driver.
+
+       cd xorg-nvidia
+       gmake clean && gmake
+       sudo cp nvidia_drv.so /usr/lib/xorg/modules/drivers/
+       sudo chmod 755 /usr/lib/xorg/modules/drivers/nvidia_drv.so
+
+7. Reboot with GDM off for the first boot, so a failed boot is easy to read.
+
+       sudo svcadm disable gdm
+       sudo reboot
+
+   After the reboot, check that the driver attached, then start GDM.
+
+       modinfo | grep nvidia
+       dmesg | grep -i nvrm | tail -20
+       sudo svcadm enable gdm
+
+If the boot fails, choose `pre-nvidia-install` from the boot menu. From the
+console you can also run `sudo rem_drv nvidia_modeset; sudo rem_drv nvidia`.
 
 ## Configuration
 
