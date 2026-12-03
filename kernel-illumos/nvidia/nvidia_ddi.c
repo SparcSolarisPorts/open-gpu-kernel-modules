@@ -55,7 +55,9 @@ struct os_work_queue nv_global_queue;
 uint_t nv_intr_pri = 5;
 
 static kmutex_t        nv_global_lock;
+static kcondvar_t      nv_global_cv;
 static NvBool          nv_rm_initialized;
+static NvBool          nv_rm_initializing;
 static nvidia_stack_t *nv_init_sp;
 static uint32_t        nv_minor_bitmap;
 
@@ -136,11 +138,21 @@ nv_global_init(dev_info_t *dip)
 
     dev_err(dip, CE_NOTE, "nv_global_init: entered");
 
+    /* Wait if another thread is already initializing */
+    while (nv_rm_initializing)
+    {
+        dev_err(dip, CE_NOTE, "nv_global_init: waiting for concurrent init to complete");
+        cv_wait(&nv_global_cv, &nv_global_lock);
+    }
+
     if (nv_rm_initialized)
     {
         dev_err(dip, CE_NOTE, "nv_global_init: already initialized, returning");
         return (0);
     }
+
+    /* Mark that we're initializing RM */
+    nv_rm_initializing = NV_TRUE;
 
     dev_err(dip, CE_NOTE, "nv_global_init: calling nv_registry_load");
     nv_registry_load(dip);
@@ -211,6 +223,9 @@ nv_global_init(dev_info_t *dip)
 
     nv_init_sp = sp;
     nv_rm_initialized = NV_TRUE;
+    nv_rm_initializing = NV_FALSE;
+    cv_broadcast(&nv_global_cv);
+    dev_err(dip, CE_NOTE, "nv_global_init: completed successfully");
     return (0);
 
 fail_locks:
@@ -228,6 +243,9 @@ fail_queue:
     nv_pci_handles_fini();
     nv_stack_free(sp);
     nv_registry_unload();
+    nv_rm_initializing = NV_FALSE;
+    cv_broadcast(&nv_global_cv);
+    dev_err(dip, CE_WARN, "nv_global_init: failed with rc=%d", rc);
     return (rc);
 }
 
@@ -954,6 +972,7 @@ _init(void)
     }
 
     mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, NULL);
+    cv_init(&nv_global_cv, NULL, CV_DRIVER, NULL);
     rw_init(&nv_illumos_devices_lock, NULL, RW_DRIVER, NULL);
     rw_init(&nv_adapter_state_lock, NULL, RW_DRIVER, NULL);
     nv_report_error_init();
@@ -991,6 +1010,7 @@ fail:
     nv_report_error_fini();
     rw_destroy(&nv_illumos_devices_lock);
     rw_destroy(&nv_adapter_state_lock);
+    cv_destroy(&nv_global_cv);
     mutex_destroy(&nv_global_lock);
     kmem_cache_destroy(nv_stack_cache);
 #if defined(NV_SOLARIS)
@@ -1021,6 +1041,7 @@ _fini(void)
     nv_report_error_fini();
     rw_destroy(&nv_illumos_devices_lock);
     rw_destroy(&nv_adapter_state_lock);
+    cv_destroy(&nv_global_cv);
     mutex_destroy(&nv_global_lock);
     kmem_cache_destroy(nv_stack_cache);
 #if defined(NV_SOLARIS)
