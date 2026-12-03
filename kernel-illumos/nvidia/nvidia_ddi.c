@@ -190,13 +190,16 @@ nv_global_init(dev_info_t *dip)
 
     dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm (releasing lock)");
     mutex_exit(&nv_global_lock);
+    dev_err(dip, CE_NOTE, "nv_global_init: lock released, calling rm_init_rm now");
     if (!rm_init_rm(sp))
     {
+        dev_err(dip, CE_WARN, "nv_global_init: rm_init_rm returned FALSE (failure)");
         mutex_enter(&nv_global_lock);
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
         rc = EIO;
         goto fail_rm;
     }
+    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm returned TRUE (success), re-acquiring lock");
     mutex_enter(&nv_global_lock);
     dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed (lock re-acquired)");
 
