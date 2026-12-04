@@ -98,7 +98,17 @@ one step at a time, and check each step's output.
        ls -l /kernel/firmware/nvidia/*/
        ./get-gsp-firmware.sh
 
-5. Install the startup service that loads the driver at boot.
+5. Pre-register the drivers in the system (without PCI aliases).
+
+       sudo add_drv -m '* 0666 root sys' nvidia
+       sudo add_drv -m '* 0666 root sys' nvidia_modeset
+       sudo bootadm update-archive
+
+   **Important:** This registers the driver names in `/etc/name_to_major` but does
+   NOT add PCI aliases, so the driver won't auto-attach at boot. The startup service
+   will install the actual modules and load them using `nvtest.sh`.
+
+6. Install the startup service that loads the driver at boot.
 
        sudo cp nvidia-startup.sh /lib/svc/method/nvidia-startup
        sudo chmod 755 /lib/svc/method/nvidia-startup

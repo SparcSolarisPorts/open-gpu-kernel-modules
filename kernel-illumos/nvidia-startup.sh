@@ -2,8 +2,8 @@
 #
 # NVIDIA GPU driver startup service method script
 #
-# This script installs and loads the NVIDIA kernel modules from /opt/nvidia/
-# using nvtest.sh to ensure controlled, serial initialization.
+# This script installs the NVIDIA kernel modules from /opt/nvidia/
+# and loads them using nvtest.sh for controlled, serial initialization.
 #
 
 . /lib/svc/share/smf_include.sh
@@ -37,10 +37,6 @@ start)
     cp "$NVIDIA_CONF_SRC/nvidia_modeset.conf" /kernel/drv/nvidia_modeset.conf
     chmod 644 /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
 
-    # Register drivers without PCI aliases (prevents auto-attach)
-    add_drv -m '* 0666 root sys' nvidia 2>/dev/null
-    add_drv -m '* 0666 root sys' nvidia_modeset 2>/dev/null
-
     # Load modules without binding to GPU
     echo "Loading NVIDIA kernel modules..."
     $NVTEST_PATH load -n
@@ -69,10 +65,6 @@ stop)
     if [ -x "$NVTEST_PATH" ]; then
         $NVTEST_PATH revert
     fi
-
-    # Remove drivers from system
-    rem_drv nvidia_modeset 2>/dev/null
-    rem_drv nvidia 2>/dev/null
 
     # Remove kernel modules
     rm -f /kernel/drv/sparcv9/nvidia
