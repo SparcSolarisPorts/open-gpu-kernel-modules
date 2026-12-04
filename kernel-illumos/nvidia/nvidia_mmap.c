@@ -228,18 +228,33 @@ nv_prot_to_maxprot(NvU32 prot)
 
 #if defined(NV_SOLARIS)
 /*
- * User mappings of system memory need gfxp_umem_cookie_init() and
- * gfxp_map_devmem() on illumos, which Solaris lacks.  The allocation would have
- * to come from ddi_umem_alloc() for devmap_umem_setup() to accept it.
+ * Oracle Solaris has no misc/gfx_private, so these two are the Solaris
+ * versions of gfxp_umem_cookie_init()/gfxp_umem_cookie_destroy().  The
+ * allocation was not made by ddi_umem_alloc(), so a cookie describing its
+ * kernel virtual range is built by hand.  devmap_umem_setup() accepts that as
+ * KMEM_NON_PAGEABLE memory and faults the pages in with the HAT pfn of each
+ * kernel address, which works for the ddi_dma_mem_alloc() ranges and for the
+ * hat_devload() ranges made by nv_kmap_phys().
  */
-int
-nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
-    nv_alloc_mapping_context_t *mmap_context, offset_t off, size_t len,
-    size_t *maplen)
+ddi_umem_cookie_t
+gfxp_umem_cookie_init(caddr_t kva, size_t size)
 {
-    return (ENOTSUP);
+    struct ddi_umem_cookie *cp;
+
+    cp = kmem_zalloc(sizeof (*cp), KM_SLEEP);
+    cp->cvaddr = kva;
+    cp->type = KMEM_NON_PAGEABLE;
+    cp->size = size;
+    return ((ddi_umem_cookie_t)cp);
 }
-#else
+
+void
+gfxp_umem_cookie_destroy(ddi_umem_cookie_t cookie)
+{
+    kmem_free(cookie, sizeof (struct ddi_umem_cookie));
+}
+#endif /* NV_SOLARIS */
+
 /* Control device: map system memory at mmap context page_index. */
 int
 nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
@@ -267,6 +282,10 @@ nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
 
     if (at->flags.peer_io)
     {
+#if defined(NV_SOLARIS)
+        /* Needs gfxp_map_devmem(), which Solaris does not have. */
+        return (ENOTSUP);
+#else
         ddi_device_acc_attr_t acc = nv_sysmem_acc_attr;
 
         /*
@@ -278,6 +297,7 @@ nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
         gfxp_map_devmem(dhp, at->page_table[0].phys_addr + aoff, len, &acc);
         *maplen = len;
         return (0);
+#endif
     }
 
     kva = nv_alloc_kva(at);
@@ -294,15 +314,31 @@ nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
 
     flags = nv_cache_to_iomem(at->cache_type);
 
+#if defined(NV_SOLARIS)
+    {
+        /*
+         * RAM is cached on this platform (nv_cache_to_iomem() above), and the
+         * user mapping must be cached too, or it would alias the cached kernel
+         * mapping.  Never byte-swapped: RM and user space both see plain
+         * big-endian memory, as in the kernel mapping.
+         */
+        ddi_device_acc_attr_t acc = nv_sysmem_acc_attr;
+
+        acc.devacc_attr_dataorder = DDI_STORECACHING_OK_ACC;
+        rc = devmap_umem_setup(dhp, at->dip, &nv_devmap_callbacks,
+            at->umem_cookie, aoff, len, nv_prot_to_maxprot(mmap_context->prot),
+            flags, &acc);
+    }
+#else
     rc = devmap_umem_setup(dhp, at->dip, &nv_devmap_callbacks, at->umem_cookie,
         aoff, len, nv_prot_to_maxprot(mmap_context->prot), flags, NULL);
+#endif
     if (rc != 0)
         return (rc);
 
     *maplen = len;
     return (0);
 }
-#endif /* NV_SOLARIS */
 
 /* Find the "reg" register set that describes the BAR at config offset. */
 #if defined(NV_SOLARIS)

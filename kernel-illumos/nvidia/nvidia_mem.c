@@ -409,10 +409,8 @@ fail:
 static void
 nv_alloc_destroy(nv_illumos_alloc_t *at)
 {
-#if !defined(NV_SOLARIS)
     if (at->umem_cookie != NULL)
         gfxp_umem_cookie_destroy(at->umem_cookie);
-#endif
 
     if (at->num_chunks != 0)
         nv_free_dma_chunks(at);

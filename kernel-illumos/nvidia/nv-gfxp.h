@@ -55,6 +55,10 @@ void    gfxp_load_kernel_space(uint64_t pa, size_t size, uint32_t mode,
             caddr_t va);
 void    gfxp_unload_kernel_space(caddr_t va, size_t size);
 
+/* devmap umem cookies for kernel memory, implemented in nvidia_mmap.c. */
+ddi_umem_cookie_t gfxp_umem_cookie_init(caddr_t kva, size_t size);
+void    gfxp_umem_cookie_destroy(ddi_umem_cookie_t cookie);
+
 #else
 
 #include <sys/gfx_private.h>
