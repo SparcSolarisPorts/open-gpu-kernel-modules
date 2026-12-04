@@ -28,6 +28,7 @@ NVIDIACloseScreen(ScreenPtr pScreen)
         NVIDIAUnmapFramebuffer(pScrn);
     }
 
+    shadowRemove(pScreen, pScreen->GetScreenPixmap(pScreen));
     pScrn->vtSema = FALSE;
     pScreen->CloseScreen = pNv->CloseScreen;
     ret = (*pScreen->CloseScreen)(pScreen);
@@ -84,6 +85,22 @@ NVIDIAShadowWindow(ScreenPtr pScreen, CARD32 row, CARD32 offset, int mode,
 
     *size = pNv->fb_pitch;
     return (CARD8 *)pNv->shadow + (size_t)row * pNv->fb_pitch + offset;
+}
+
+static Bool
+NVIDIACreateScreenResources(ScreenPtr pScreen)
+{
+    NVIDIAPtr pNv = NVIDIAP(xf86ScreenToScrn(pScreen));
+    Bool ret;
+
+    pScreen->CreateScreenResources = pNv->CreateScreenResources;
+    ret = (*pScreen->CreateScreenResources)(pScreen);
+    pScreen->CreateScreenResources = NVIDIACreateScreenResources;
+    if (!ret)
+        return FALSE;
+
+    return shadowAdd(pScreen, pScreen->GetScreenPixmap(pScreen),
+                     NVIDIAShadowUpdate, NVIDIAShadowWindow, 0, NULL);
 }
 
 /*
@@ -172,10 +189,13 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
         fbPictureInit(pScreen, 0, 0);
     }
 
-    if (!shadowInit(pScreen, NVIDIAShadowUpdate, NVIDIAShadowWindow)) {
-        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "shadowInit failed\n");
+    if (!shadowSetup(pScreen)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "shadowSetup failed\n");
         return FALSE;
     }
+    /* The screen pixmap does not exist yet; attach the shadow once it does. */
+    pNv->CreateScreenResources = pScreen->CreateScreenResources;
+    pScreen->CreateScreenResources = NVIDIACreateScreenResources;
 
     xf86SetBlackWhitePixels(pScreen);
 

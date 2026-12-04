@@ -61,6 +61,7 @@ typedef struct {
 
     /* Close screen hook */
     CloseScreenProcPtr CloseScreen;
+    CreateScreenResourcesProcPtr CreateScreenResources;
 
 } NVIDIARec, *NVIDIAPtr;
 
