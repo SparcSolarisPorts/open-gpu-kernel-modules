@@ -25,27 +25,32 @@ start)
         exit $SMF_EXIT_ERR_CONFIG
     fi
 
-    # Install modules to /kernel/drv/
-    echo "Installing NVIDIA kernel modules..."
-    mkdir -p /kernel/drv/sparcv9
-    cp "$NVIDIA_MODULES_SRC/nvidia" /kernel/drv/sparcv9/nvidia
-    cp "$NVIDIA_MODULES_SRC/nvidia_modeset" /kernel/drv/sparcv9/nvidia_modeset
-    chmod 755 /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset
+    # Check if already loaded
+    if modinfo | grep -q "NVIDIA GPU driver"; then
+        echo "NVIDIA driver already loaded, attaching GPU..."
+    else
+        # Install modules to /kernel/drv/
+        echo "Installing NVIDIA kernel modules..."
+        mkdir -p /kernel/drv/sparcv9
+        cp "$NVIDIA_MODULES_SRC/nvidia" /kernel/drv/sparcv9/nvidia
+        cp "$NVIDIA_MODULES_SRC/nvidia_modeset" /kernel/drv/sparcv9/nvidia_modeset
+        chmod 755 /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset
 
-    # Install .conf files
-    cp "$NVIDIA_CONF_SRC/nvidia.conf" /kernel/drv/nvidia.conf
-    cp "$NVIDIA_CONF_SRC/nvidia_modeset.conf" /kernel/drv/nvidia_modeset.conf
-    chmod 644 /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
+        # Install .conf files
+        cp "$NVIDIA_CONF_SRC/nvidia.conf" /kernel/drv/nvidia.conf
+        cp "$NVIDIA_CONF_SRC/nvidia_modeset.conf" /kernel/drv/nvidia_modeset.conf
+        chmod 644 /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
 
-    # Load modules without binding to GPU
-    echo "Loading NVIDIA kernel modules..."
-    $NVTEST_PATH load -n
-    if [ $? -ne 0 ]; then
-        echo "ERROR: Failed to load NVIDIA modules"
-        exit $SMF_EXIT_ERR_FATAL
+        # Load modules without binding to GPU
+        echo "Loading NVIDIA kernel modules..."
+        $NVTEST_PATH load -n
+        if [ $? -ne 0 ]; then
+            echo "ERROR: Failed to load NVIDIA modules"
+            exit $SMF_EXIT_ERR_FATAL
+        fi
     fi
 
-    # Bind to GPU device
+    # Bind to GPU device (whether freshly loaded or already loaded)
     echo "Attaching NVIDIA GPU..."
     $NVTEST_PATH bind
     if [ $? -ne 0 ]; then
