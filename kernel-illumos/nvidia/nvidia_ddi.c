@@ -191,32 +191,15 @@ nv_global_init(dev_info_t *dip)
     if (rc != 0)
         goto fail_nvlink;
 
-    /*
-     * Release the global lock before calling rm_init_rm() to prevent deadlock.
-     * rm_init_rm() may internally try to acquire locks or trigger callbacks
-     * that need the global lock. The nv_rm_initializing flag prevents other
-     * threads from proceeding while we have the lock released.
-     */
-    dev_err(dip, CE_NOTE, "nv_global_init: about to release lock before rm_init_rm, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
-    mutex_exit(&nv_global_lock);
-    dev_err(dip, CE_NOTE, "nv_global_init: lock RELEASED, thread=%p lock_state=%d nv_rm_initializing=%d", curthread, MUTEX_HELD(&nv_global_lock), nv_rm_initializing);
-
-    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm, thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
     if (!rm_init_rm(sp))
     {
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
-        dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm FAILED, re-acquiring lock, thread=%p", curthread);
-        mutex_enter(&nv_global_lock);
-        dev_err(dip, CE_NOTE, "nv_global_init: lock re-acquired after failure, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
+        dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm FAILED, thread=%p", curthread);
         rc = EIO;
         goto fail_rm;
     }
     dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed SUCCESS, thread=%p", curthread);
-
-    /* Re-acquire the global lock */
-    dev_err(dip, CE_NOTE, "nv_global_init: about to re-acquire lock after rm_init_rm, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
-    mutex_enter(&nv_global_lock);
-    dev_err(dip, CE_NOTE, "nv_global_init: lock RE-ACQUIRED successfully, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
 
     nv_ctl_device.nv_state.os_state = &nv_ctl_device;
     nv_ctl_device.nv_state.flags = NV_FLAG_CONTROL;
@@ -995,7 +978,7 @@ _init(void)
         return (ENOMEM);
     }
 
-    mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, NULL);
+    mutex_init(&nv_global_lock, NULL, MUTEX_DRIVER, (void *)ipltospl(LOCK_LEVEL));
     cv_init(&nv_global_cv, NULL, CV_DRIVER, NULL);
     rw_init(&nv_illumos_devices_lock, NULL, RW_DRIVER, NULL);
     rw_init(&nv_adapter_state_lock, NULL, RW_DRIVER, NULL);
