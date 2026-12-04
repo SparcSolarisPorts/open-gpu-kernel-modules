@@ -148,6 +148,7 @@ NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted)
     static struct NvKmsQueryDpyDynamicDataParams dyn;  /* has an EDID buffer */
     struct NvKmsQueryConnectorStaticDataParams st;
     NvBool found = NV_FALSE;
+    NvU32 dpDpy = 0;            /* first connected DisplayPort dpy, if any */
     int i, n = pNv->num_connectors;
 
     if (n > NVKMS_MAX_CONNECTORS_PER_DISP)
@@ -155,6 +156,7 @@ NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted)
 
     for (i = 0; i < n; i++) {
         NvU32 dpy;
+        NvBool nvkms_dpy_connected = NV_FALSE;
 
         memset(&st, 0, sizeof(st));
         st.request.deviceHandle = pNv->device_handle;
@@ -182,6 +184,7 @@ NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted)
                        (unsigned)st.reply.typeIndex, (unsigned)dpy, errno,
                        (dpy & pNv->boot_dpys) ? " [boot]" : "");
         } else {
+            nvkms_dpy_connected = dyn.reply.connected;
             dyn.reply.name[sizeof(dyn.reply.name) - 1] = '\0';
             xf86DrvMsg(scrnIndex, X_INFO,
                        "Connector %d: %s-%u dpy 0x%08x %s \"%s\" max %ux%u%s\n",
@@ -196,13 +199,25 @@ NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted)
 
         if (wanted != 0 && dpy == wanted)
             found = NV_TRUE;
+        if (dpDpy == 0 && st.reply.type == NVKMS_CONNECTOR_TYPE_DP &&
+            nvkms_dpy_connected)
+            dpDpy = dpy;
     }
 
-    if (wanted == 0) {
+    if (wanted == 0 && dpDpy != 0) {
+        /* No explicit choice: prefer a connected DisplayPort display. */
+        pNv->selected_dpy = dpDpy;
+        xf86DrvMsg(scrnIndex, X_INFO,
+                   "Driving the connected DisplayPort display 0x%08x "
+                   "(boot display is 0x%08x; set Option \"DisplayId\" to "
+                   "override)\n",
+                   (unsigned)dpDpy, (unsigned)pNv->boot_dpys);
+    } else if (wanted == 0) {
         pNv->selected_dpy = pNv->boot_dpys;
         xf86DrvMsg(scrnIndex, X_INFO,
-                   "Driving the boot display 0x%08x (set Option "
-                   "\"DisplayId\" to a dpy id above to use another)\n",
+                   "No connected DisplayPort display; driving the boot "
+                   "display 0x%08x (set Option \"DisplayId\" to a dpy id "
+                   "above to use another)\n",
                    (unsigned)pNv->selected_dpy);
     } else if (found) {
         pNv->selected_dpy = wanted;
