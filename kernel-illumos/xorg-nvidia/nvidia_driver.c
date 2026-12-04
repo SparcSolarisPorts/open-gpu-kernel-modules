@@ -150,21 +150,19 @@ NVIDIAPciProbe(DriverPtr drv, int entity_num, struct pci_device *dev,
             dev->vendor_id, dev->device_id, (unsigned)dev->domain,
             (unsigned)dev->bus, (unsigned)dev->dev, (unsigned)dev->func);
 
-    /* Allocate screen first */
-    pScrn = xf86AllocateScreen(drv, 0);
+    /*
+     * The server (xf86PciProbeDev) has already claimed this PCI slot and
+     * created entity_num.  Do not claim it again.  xf86ConfigPciEntity
+     * allocates the ScrnInfoRec and attaches it to the entity.
+     */
+    pScrn = xf86ConfigPciEntity(NULL, 0, entity_num, NULL, NULL, NULL, NULL,
+                                NULL, NULL);
     if (pScrn == NULL) {
-        xf86Msg(X_ERROR, "NVIDIA: xf86AllocateScreen failed\n");
+        xf86Msg(X_ERROR, "NVIDIA: xf86ConfigPciEntity failed\n");
         return FALSE;
     }
-
-    /* Claim the entity */
-    if (!xf86ClaimPciSlot(dev, drv, entity_num, NULL, TRUE)) {
-        xf86Msg(X_ERROR, "NVIDIA: xf86ClaimPciSlot failed\n");
-        xf86DeleteScreen(pScrn);
-        return FALSE;
-    }
-
-    xf86AddEntityToScreen(pScrn, entity_num);
+    xf86Msg(X_INFO, "NVIDIA: pScrn=%p scrnIndex=%d\n", (void *)pScrn,
+            pScrn->scrnIndex);
 
     pScrn->driverVersion = NVIDIA_VERSION;
     pScrn->driverName    = NVIDIA_DRIVER_NAME;
