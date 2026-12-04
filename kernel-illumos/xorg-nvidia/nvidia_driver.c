@@ -158,14 +158,9 @@ NVIDIAPciProbe(DriverPtr drv, int entity_num, struct pci_device *dev,
     }
 
     pScrn->driverVersion = NVIDIA_VERSION;
-    pScrn->driverName    = strdup(NVIDIA_DRIVER_NAME);
-    pScrn->name          = strdup(NVIDIA_NAME);
-    if (!pScrn->driverName || !pScrn->name) {
-        xf86Msg(X_ERROR, "NVIDIA: Failed to allocate driver name strings\n");
-        if (pScrn->driverName) free(pScrn->driverName);
-        if (pScrn->name) free(pScrn->name);
-        return FALSE;
-    }
+    pScrn->driverName    = NVIDIA_DRIVER_NAME;
+    pScrn->name          = NVIDIA_NAME;
+    pScrn->chipset       = "NVIDIA GPU";
     pScrn->Probe         = NVIDIAProbe;
     pScrn->PreInit       = NVIDIAPreInit;
     pScrn->ScreenInit    = NVIDIAScreenInit;
