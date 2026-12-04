@@ -410,19 +410,13 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
 
 #if defined(__sparc)
     /*
-     * The display engine reads little-endian pixels; the CPU here is
-     * big-endian. Have the MMU byte-swap accesses to the framebuffer BAR so
-     * 32-bit stores of 0xAARRGGBB land as BB GG RR AA.
+     * The framebuffer BAR is mapped without byte swapping (DDI_NEVERSWAP_ACC,
+     * the default above). The display engine reads B,G,R,A bytes; the Xorg
+     * driver uses big-endian channel masks (word 0xBBGGRRAA) so memory order
+     * is correct for any access width. A swapping mapping reverses all 8
+     * bytes of a 64-bit store, which swaps pixel pairs and, combined with
+     * those masks, turned white into yellow.
      */
-    if (IS_FB_OFFSET(nv, access_start, access_len))
-        acc.devacc_attr_endian_flags = DDI_STRUCTURE_LE_ACC;
-    /* DIAG: remove after the endian check. */
-    nv_printf(NV_DBG_ERRORS,
-        "NVRM: devmap DIAG: access 0x%llx+0x%llx fb=%d reg=%d le=%d\n",
-        (unsigned long long)access_start, (unsigned long long)access_len,
-        (int)IS_FB_OFFSET(nv, access_start, access_len),
-        (int)IS_REG_OFFSET(nv, access_start, access_len),
-        (int)(acc.devacc_attr_endian_flags == DDI_STRUCTURE_LE_ACC));
 #endif
 
     /* Only ranges inside one of this GPU's BARs may be mapped. */
