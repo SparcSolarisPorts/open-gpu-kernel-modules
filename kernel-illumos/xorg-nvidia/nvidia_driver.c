@@ -164,6 +164,22 @@ NVIDIAPciProbe(DriverPtr drv, int entity_num, struct pci_device *dev,
     xf86Msg(X_INFO, "NVIDIA: pScrn=%p scrnIndex=%d\n", (void *)pScrn,
             pScrn->scrnIndex);
 
+    /*
+     * Workaround for Oracle's Xorg 1.21.1.20 on Solaris SPARC.  After a
+     * successful PciProbe, xf86PciProbeDev() does
+     *     strncpy(<1024-byte global>, *(char **)((char *)dev + 0x128), 1024)
+     * (found by disassembling a core: xf86PciProbeDev+0x4a4..0x4bc).  For
+     * this device that pointer is NULL, so the server segfaults inside
+     * strncpy.  Give it an empty string.  Only done when the slot is NULL.
+     */
+    {
+        const char **slot = (const char **)((char *)dev + 0x128);
+
+        xf86Msg(X_INFO, "NVIDIA: pci_device+0x128 = %p\n", (const void *)*slot);
+        if (*slot == NULL)
+            *slot = "";
+    }
+
     pScrn->driverVersion = NVIDIA_VERSION;
     pScrn->driverName    = NVIDIA_DRIVER_NAME;
     pScrn->name          = NVIDIA_NAME;
