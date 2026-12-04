@@ -288,11 +288,13 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
     /* TrueColor channel layout and default visual */
     {
         /*
-         * Scanout memory is B,G,R,A bytes.  SPARC is big-endian, so a 32-bit
-         * store puts blue in the top byte: word = 0xBBGGRRAA.
+         * Standard X8R8G8B8 layout (word 0x00RRGGBB), the one cairo, pixman
+         * and Xrender clients expect.  X draws into a shadow buffer in this
+         * layout; NVIDIAShadowUpdate() byte-swaps it into the B,G,R,A byte
+         * order the display engine scans out.
          */
         rgb weight = { 8, 8, 8 };
-        rgb mask = { 0x0000FF00, 0x00FF0000, 0xFF000000 };
+        rgb mask = { 0x00FF0000, 0x0000FF00, 0x000000FF };
         if (!xf86SetWeight(pScrn, weight, mask))
             return FALSE;
     }
@@ -491,6 +493,10 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
 
     if (!xf86LoadSubModule(pScrn, "fb")) {
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Cannot load fb module\n");
+        return FALSE;
+    }
+    if (!xf86LoadSubModule(pScrn, "shadow")) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Cannot load shadow module\n");
         return FALSE;
     }
 

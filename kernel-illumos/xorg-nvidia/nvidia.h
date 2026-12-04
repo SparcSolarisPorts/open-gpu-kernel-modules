@@ -41,7 +41,8 @@ typedef struct {
     NvKmsConnectorHandle connectors[NVKMS_MAX_CONNECTORS_PER_DISP];
 
     /* Framebuffer */
-    void *fb;
+    void *fb;                        /* scanout (video memory) mapping */
+    void *shadow;                    /* system-memory buffer X draws into */
     size_t fb_size;
     int fb_width;
     int fb_height;

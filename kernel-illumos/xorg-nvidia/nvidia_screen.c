@@ -22,13 +22,68 @@ NVIDIACloseScreen(ScreenPtr pScreen)
     ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
     NVIDIAPtr pNv = NVIDIAP(pScrn);
 
+    Bool ret;
+
     if (pNv->fb) {
         NVIDIAUnmapFramebuffer(pScrn);
     }
 
     pScrn->vtSema = FALSE;
     pScreen->CloseScreen = pNv->CloseScreen;
-    return (*pScreen->CloseScreen)(pScreen);
+    ret = (*pScreen->CloseScreen)(pScreen);
+
+    free(pNv->shadow);
+    pNv->shadow = NULL;
+    return ret;
+}
+
+/*
+ * Copy damaged rows of the shadow (word 0x00RRGGBB) into video memory as
+ * bytes B,G,R,A.  The framebuffer BAR is mapped without byte swapping, so
+ * swap each pixel in software and store one 32-bit word at a time.
+ */
+static void
+NVIDIAShadowUpdate(ScreenPtr pScreen, shadowBufPtr pBuf)
+{
+    ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+    NVIDIAPtr pNv = NVIDIAP(pScrn);
+    RegionPtr damage = DamageRegion(pBuf->pDamage);
+    int nbox = RegionNumRects(damage);
+    BoxPtr pbox = RegionRects(damage);
+
+    if (pNv->fb == NULL || pNv->shadow == NULL)
+        return;
+
+    while (nbox--) {
+        int x1 = pbox->x1, x2 = pbox->x2, y;
+
+        for (y = pbox->y1; y < pbox->y2; y++) {
+            const uint32_t *src = (const uint32_t *)
+                ((const char *)pNv->shadow + (size_t)y * pNv->fb_pitch) + x1;
+            volatile uint32_t *dst = (volatile uint32_t *)
+                ((char *)pNv->fb + (size_t)y * pNv->fb_pitch) + x1;
+            int n = x2 - x1;
+
+            while (n-- > 0) {
+                uint32_t v = *src++;
+
+                *dst++ = (v << 24) | ((v & 0x0000FF00U) << 8) |
+                         ((v >> 8) & 0x0000FF00U) | (v >> 24);
+            }
+        }
+        pbox++;
+    }
+}
+
+/* Window access into the shadow, needed by the shadow layer's API. */
+static void *
+NVIDIAShadowWindow(ScreenPtr pScreen, CARD32 row, CARD32 offset, int mode,
+                   CARD32 *size, void *closure)
+{
+    NVIDIAPtr pNv = NVIDIAP(xf86ScreenToScrn(pScreen));
+
+    *size = pNv->fb_pitch;
+    return (CARD8 *)pNv->shadow + (size_t)row * pNv->fb_pitch + offset;
 }
 
 /*
@@ -95,8 +150,18 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
         return FALSE;
     }
 
+    /*
+     * X draws into ordinary memory in the standard X8R8G8B8 layout; the
+     * shadow layer copies damaged areas to video memory (byte-swapped).
+     */
+    pNv->shadow = calloc(1, pNv->fb_size);
+    if (pNv->shadow == NULL) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Shadow buffer allocation failed\n");
+        return FALSE;
+    }
+
     /* Initialize framebuffer */
-    ret = fbScreenInit(pScreen, pNv->fb, pScrn->virtualX, pScrn->virtualY,
+    ret = fbScreenInit(pScreen, pNv->shadow, pScrn->virtualX, pScrn->virtualY,
                        pScrn->xDpi, pScrn->yDpi, pNv->fb_pitch / 4,
                        pScrn->bitsPerPixel);
     if (!ret) {
@@ -105,6 +170,11 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
 
     if (pScrn->bitsPerPixel > 8) {
         fbPictureInit(pScreen, 0, 0);
+    }
+
+    if (!shadowInit(pScreen, NVIDIAShadowUpdate, NVIDIAShadowWindow)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "shadowInit failed\n");
+        return FALSE;
     }
 
     xf86SetBlackWhitePixels(pScreen);
