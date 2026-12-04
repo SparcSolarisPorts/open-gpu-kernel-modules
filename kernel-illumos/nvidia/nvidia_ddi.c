@@ -189,14 +189,28 @@ nv_global_init(dev_info_t *dip)
     if (rc != 0)
         goto fail_nvlink;
 
+    /*
+     * Release the global lock before calling rm_init_rm() to prevent deadlock.
+     * rm_init_rm() may internally try to acquire locks or trigger callbacks
+     * that need the global lock. The nv_rm_initializing flag prevents other
+     * threads from proceeding while we have the lock released.
+     */
+    dev_err(dip, CE_NOTE, "nv_global_init: releasing lock before rm_init_rm, thread=%p", curthread);
+    mutex_exit(&nv_global_lock);
+
     dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm");
     if (!rm_init_rm(sp))
     {
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
+        mutex_enter(&nv_global_lock);
         rc = EIO;
         goto fail_rm;
     }
     dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed");
+
+    /* Re-acquire the global lock */
+    dev_err(dip, CE_NOTE, "nv_global_init: re-acquiring lock after rm_init_rm, thread=%p", curthread);
+    mutex_enter(&nv_global_lock);
 
     nv_ctl_device.nv_state.os_state = &nv_ctl_device;
     nv_ctl_device.nv_state.flags = NV_FLAG_CONTROL;
