@@ -244,7 +244,21 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
     xf86DrvMsg(pScrn->scrnIndex, X_INFO, "Found %d heads, %d connectors\n",
                pNv->num_heads, pNv->num_connectors);
 
-    /* xorg.conf options, then list the displays and pick the one to drive */
+    /* xf86SetGamma() and xf86ValidateModes() both dereference this */
+    pScrn->monitor = pScrn->confScreen->monitor;
+
+    /* Set depth and bpp */
+    if (!xf86SetDepthBpp(pScrn, 24, 24, 32, Support32bppFb)) {
+        return FALSE;
+    }
+    xf86PrintDepthBpp(pScrn);
+
+    /*
+     * xorg.conf options, then list the displays and pick the one to drive.
+     * This has to follow xf86SetDepthBpp(): xf86CollectOptions() reads
+     * pScrn->display, which that call sets.  Before it the pointer is NULL
+     * and the server segfaults inside xf86CollectOptions.
+     */
     {
         const char *idStr;
         NvU32 wanted = 0;
@@ -270,15 +284,6 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
         }
         NVIDIAEnumerateDpys(pNv, pScrn->scrnIndex, wanted);
     }
-
-    /* xf86SetGamma() and xf86ValidateModes() both dereference this */
-    pScrn->monitor = pScrn->confScreen->monitor;
-
-    /* Set depth and bpp */
-    if (!xf86SetDepthBpp(pScrn, 24, 24, 32, Support32bppFb)) {
-        return FALSE;
-    }
-    xf86PrintDepthBpp(pScrn);
 
     /* TrueColor channel layout and default visual */
     {
