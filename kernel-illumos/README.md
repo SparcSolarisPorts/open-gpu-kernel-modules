@@ -94,32 +94,46 @@ one step at a time, and check each step's output.
        ls -l /kernel/firmware/nvidia/*/
        ./get-gsp-firmware.sh
 
-5. Register the drivers and rebuild the boot archive.
+5. Register the drivers **WITHOUT adding PCI aliases** to prevent auto-attach at boot.
 
-       sudo add_drv -m '* 0666 root sys' -i "$(tr '\n' ' ' < $D/nvidia.aliases)" nvidia
+       sudo add_drv -m '* 0666 root sys' nvidia
        sudo add_drv -m '* 0666 root sys' nvidia_modeset
        sudo bootadm update-archive
 
-6. Build and install the Xorg driver.
+   **Important:** Do NOT use the `-i` flag with PCI aliases. The driver will be
+   loaded by a startup service instead of attaching automatically at boot. This
+   prevents a deadlock issue that occurs with concurrent driver initialization.
+
+6. Install the startup service that loads the driver at boot.
+
+       sudo cp nvidia-startup.sh /lib/svc/method/nvidia-startup
+       sudo chmod 755 /lib/svc/method/nvidia-startup
+       sudo cp nvidia-startup.xml /var/svc/manifest/system/nvidia-startup.xml
+       sudo svccfg import /var/svc/manifest/system/nvidia-startup.xml
+       sudo svcadm enable nvidia-startup
+
+   This service loads the NVIDIA modules and attaches the GPU using `nvtest.sh`
+   before GDM starts, ensuring controlled, serial driver initialization.
+
+7. Build and install the Xorg driver.
 
        cd xorg-nvidia
        gmake clean && gmake
        sudo cp nvidia_drv.so /usr/lib/xorg/modules/drivers/
        sudo chmod 755 /usr/lib/xorg/modules/drivers/nvidia_drv.so
 
-7. Reboot with GDM off for the first boot, so a failed boot is easy to read.
+8. Reboot. The startup service will load the driver automatically.
 
-       sudo svcadm disable gdm
        sudo reboot
 
-   After the reboot, check that the driver attached, then start GDM.
+   After the reboot, check that the driver attached.
 
+       svcs nvidia-startup        # Should show "online"
        modinfo | grep nvidia
        dmesg | grep -i nvrm | tail -20
-       sudo svcadm enable gdm
 
-If the boot fails, choose `pre-nvidia-install` from the boot menu. From the
-console you can also run `sudo rem_drv nvidia_modeset; sudo rem_drv nvidia`.
+If the boot fails, choose `pre-nvidia-install` from the boot menu. To disable
+the startup service: `sudo svcadm disable nvidia-startup`.
 
 ## Configuration
 
