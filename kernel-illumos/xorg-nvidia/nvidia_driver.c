@@ -150,12 +150,21 @@ NVIDIAPciProbe(DriverPtr drv, int entity_num, struct pci_device *dev,
             dev->vendor_id, dev->device_id, (unsigned)dev->domain,
             (unsigned)dev->bus, (unsigned)dev->dev, (unsigned)dev->func);
 
-    pScrn = xf86ConfigPciEntity(NULL, 0, entity_num, NULL,
-                                NULL, NULL, NULL, NULL, NULL);
+    /* Allocate screen first */
+    pScrn = xf86AllocateScreen(drv, 0);
     if (pScrn == NULL) {
-        xf86Msg(X_ERROR, "NVIDIA: xf86ConfigPciEntity failed\n");
+        xf86Msg(X_ERROR, "NVIDIA: xf86AllocateScreen failed\n");
         return FALSE;
     }
+
+    /* Claim the entity */
+    if (!xf86ClaimPciSlot(dev, drv, entity_num, NULL, TRUE)) {
+        xf86Msg(X_ERROR, "NVIDIA: xf86ClaimPciSlot failed\n");
+        xf86DeleteScreen(pScrn);
+        return FALSE;
+    }
+
+    xf86AddEntityToScreen(pScrn, entity_num);
 
     pScrn->driverVersion = NVIDIA_VERSION;
     pScrn->driverName    = NVIDIA_DRIVER_NAME;
