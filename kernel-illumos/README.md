@@ -74,70 +74,78 @@ one step at a time, and check each step's output.
        D=$PWD/_out/SunOS_sparcv9
        ls -l $D/nvidia.kmod $D/nvidia_modeset.kmod $D/nvidia.aliases
 
-3. Stage the modules in `/opt/nvidia/` instead of `/kernel/drv/`.
+3. Copy the modules and their `.conf` files.
 
-       sudo mkdir -p /opt/nvidia/modules /opt/nvidia/conf
-       sudo cp $D/nvidia.kmod /opt/nvidia/modules/nvidia
-       sudo cp $D/nvidia_modeset.kmod /opt/nvidia/modules/nvidia_modeset
-       sudo cp nvidia/nvidia.conf /opt/nvidia/conf/nvidia.conf
-       sudo cp nvidia-modeset/nvidia_modeset.conf /opt/nvidia/conf/nvidia_modeset.conf
-       sudo chmod 755 /opt/nvidia/modules/nvidia /opt/nvidia/modules/nvidia_modeset
-       sudo chmod 644 /opt/nvidia/conf/nvidia.conf /opt/nvidia/conf/nvidia_modeset.conf
-       ls -l /opt/nvidia/modules/nvidia /opt/nvidia/modules/nvidia_modeset \
-           /opt/nvidia/conf/nvidia.conf /opt/nvidia/conf/nvidia_modeset.conf
+       sudo mkdir -p /kernel/drv/sparcv9
+       sudo cp $D/nvidia.kmod /kernel/drv/sparcv9/nvidia
+       sudo cp $D/nvidia_modeset.kmod /kernel/drv/sparcv9/nvidia_modeset
+       sudo cp nvidia/nvidia.conf /kernel/drv/nvidia.conf
+       sudo cp nvidia-modeset/nvidia_modeset.conf /kernel/drv/nvidia_modeset.conf
+       sudo chmod 755 /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset
+       sudo chmod 644 /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
+       ls -l /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset \
+           /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
 
    Every file must have a non-zero size. A zero-size file causes the "unable
    to determine file size" boot error.
-
-   **Important:** The modules are staged in `/opt/nvidia/` and NOT installed to
-   `/kernel/drv/` to prevent Solaris from auto-attaching the driver at boot,
-   which causes a deadlock. The startup service will install them at boot time.
 
 4. Check that the GSP firmware is present, and fetch it if not.
 
        ls -l /kernel/firmware/nvidia/*/
        ./get-gsp-firmware.sh
 
-5. Pre-register the drivers in the system (without PCI aliases).
+5. Register the drivers **WITHOUT adding PCI aliases** to prevent auto-attach at boot.
 
        sudo add_drv -m '* 0666 root sys' nvidia
        sudo add_drv -m '* 0666 root sys' nvidia_modeset
        sudo bootadm update-archive
 
-   **Important:** This registers the driver names in `/etc/name_to_major` but does
-   NOT add PCI aliases, so the driver won't auto-attach at boot. The startup service
-   will install the actual modules and load them using `nvtest.sh`.
+   **Important:** Do NOT use the `-i` flag with PCI aliases. Auto-attach at boot
+   causes a deadlock in `rm_init_rm()`. The driver must be loaded manually after
+   boot using `nvtest.sh`.
 
-6. Install the startup service that loads the driver at boot.
-
-       sudo cp nvidia-startup.sh /lib/svc/method/nvidia-startup
-       sudo chmod 755 /lib/svc/method/nvidia-startup
-       sudo cp nvidia-startup.xml /var/svc/manifest/system/nvidia-startup.xml
-       sudo svccfg import /var/svc/manifest/system/nvidia-startup.xml
-       sudo svcadm enable nvidia-startup
-
-   This service loads the NVIDIA modules and attaches the GPU using `nvtest.sh`
-   before GDM starts, ensuring controlled, serial driver initialization.
-
-7. Build and install the Xorg driver.
+6. Build and install the Xorg driver.
 
        cd xorg-nvidia
        gmake clean && gmake
        sudo cp nvidia_drv.so /usr/lib/xorg/modules/drivers/
        sudo chmod 755 /usr/lib/xorg/modules/drivers/nvidia_drv.so
 
-8. Reboot. The startup service will load the driver automatically.
+7. Disable GDM auto-start (you'll start it manually after loading the driver).
+
+       sudo svcadm disable gdm
+
+8. Reboot.
 
        sudo reboot
 
-   After the reboot, check that the driver attached.
+9. After each boot, load the driver manually and start GDM:
 
-       svcs nvidia-startup        # Should show "online"
+       cd ~/git/open-gpu-kernel-modules/kernel-illumos
+       sudo ./nvidia-load.sh
+
+   This script loads the NVIDIA modules, binds the GPU, and starts GDM.
+
+   To verify the driver loaded:
+
        modinfo | grep nvidia
+       prtconf -D | grep nvidia
        dmesg | grep -i nvrm | tail -20
 
-If the boot fails, choose `pre-nvidia-install` from the boot menu. To disable
-the startup service: `sudo svcadm disable nvidia-startup`.
+## Uninstalling
+
+To completely remove the NVIDIA driver:
+
+    cd ~/git/open-gpu-kernel-modules/kernel-illumos
+    sudo ./nvtest.sh revert
+    sudo rem_drv nvidia_modeset
+    sudo rem_drv nvidia
+    sudo rm -rf /kernel/drv/sparcv9/nvidia*
+    sudo rm -rf /kernel/drv/nvidia*.conf
+    sudo rm -rf /usr/lib/xorg/modules/drivers/nvidia_drv.so
+    sudo bootadm update-archive
+    sudo svcadm enable gdm
+    sudo reboot
 
 ## Configuration
 
