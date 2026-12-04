@@ -15,7 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 echo "Loading NVIDIA driver..."
 
 # Load modules without binding to GPU
-"$SCRIPT_DIR/nvtest.sh" load -n
+"$SCRIPT_DIR/nvtest.sh" load -n -m
 
 # Bind to GPU device
 "$SCRIPT_DIR/nvtest.sh" bind
