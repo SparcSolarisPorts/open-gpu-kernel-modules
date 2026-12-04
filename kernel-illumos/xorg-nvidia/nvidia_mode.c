@@ -46,19 +46,19 @@ NVIDIAModeInit(ScrnInfoPtr pScrn, DisplayModePtr mode)
         return FALSE;
     }
 
-    status = NVIDIASetModeRequest(pNv, mode, pNv->boot_dpys, &headStatus);
+    status = NVIDIASetModeRequest(pNv, mode, pNv->selected_dpy, &headStatus);
     if (status != 0) {
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
                    "SET_MODE failed for %dx%d on dpy 0x%08x: "
                    "status %d headStatus %d\n",
-                   mode->HDisplay, mode->VDisplay, pNv->boot_dpys,
+                   mode->HDisplay, mode->VDisplay, pNv->selected_dpy,
                    status, headStatus);
         return FALSE;
     }
 
     xf86DrvMsg(pScrn->scrnIndex, X_INFO,
                "Mode set: %dx%d on dpy 0x%08x\n",
-               mode->HDisplay, mode->VDisplay, pNv->boot_dpys);
+               mode->HDisplay, mode->VDisplay, pNv->selected_dpy);
 
     return TRUE;
 }

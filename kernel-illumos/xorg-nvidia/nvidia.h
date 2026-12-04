@@ -37,6 +37,8 @@ typedef struct {
     int num_heads;
     int num_connectors;
     NvU32 boot_dpys;
+    NvU32 selected_dpy;              /* dpy id SET_MODE drives */
+    NvKmsConnectorHandle connectors[NVKMS_MAX_CONNECTORS_PER_DISP];
 
     /* Framebuffer */
     void *fb;
@@ -89,6 +91,8 @@ Bool NVIDIAOpenNVKMS(NVIDIAPtr pNv);
 void NVIDIACloseNVKMS(NVIDIAPtr pNv);
 Bool NVIDIAAllocDevice(NVIDIAPtr pNv);
 Bool NVIDIAQueryDisp(NVIDIAPtr pNv);
+/* Logs every connector/dpy and picks pNv->selected_dpy (wanted 0 = boot dpy). */
+void NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted);
 Bool NVIDIAGrabOwnership(NVIDIAPtr pNv);
 void NVIDIAReleaseOwnership(NVIDIAPtr pNv);
 Bool NVIDIARegisterSurface(NVIDIAPtr pNv);

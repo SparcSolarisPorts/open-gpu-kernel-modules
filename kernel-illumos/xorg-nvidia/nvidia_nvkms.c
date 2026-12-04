@@ -127,8 +127,95 @@ NVIDIAQueryDisp(NVIDIAPtr pNv)
 
     pNv->num_connectors = disp.reply.numConnectors;
     pNv->boot_dpys = nvDpyIdListToNvU32(disp.reply.bootDpys);
+    pNv->selected_dpy = pNv->boot_dpys;
+    memcpy(pNv->connectors, disp.reply.connectorHandles,
+           sizeof(pNv->connectors));
 
     return TRUE;
+}
+
+/*
+ * Log every connector and its display, and choose the display to drive.
+ *
+ * wanted is the xorg.conf "DisplayId" value, or 0 for none.  A wanted id
+ * must be the dpy id of one of this disp's connectors (the "dpy 0x...")
+ * values printed below); anything else is reported and the boot display is
+ * used instead.  Nothing here changes what is on screen.
+ */
+void
+NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted)
+{
+    static struct NvKmsQueryDpyDynamicDataParams dyn;  /* has an EDID buffer */
+    struct NvKmsQueryConnectorStaticDataParams st;
+    NvBool found = NV_FALSE;
+    int i, n = pNv->num_connectors;
+
+    if (n > NVKMS_MAX_CONNECTORS_PER_DISP)
+        n = NVKMS_MAX_CONNECTORS_PER_DISP;
+
+    for (i = 0; i < n; i++) {
+        NvU32 dpy;
+
+        memset(&st, 0, sizeof(st));
+        st.request.deviceHandle = pNv->device_handle;
+        st.request.dispHandle = pNv->disp_handle;
+        st.request.connectorHandle = pNv->connectors[i];
+        if (nvkms_call(pNv->fd, NVKMS_IOCTL_QUERY_CONNECTOR_STATIC_DATA, &st,
+                       sizeof(st)) != 0) {
+            xf86DrvMsg(scrnIndex, X_WARNING,
+                       "Connector %d: static data query failed (errno %d)\n",
+                       i, errno);
+            continue;
+        }
+        dpy = nvDpyIdToNvU32(st.reply.dpyId);
+
+        memset(&dyn, 0, sizeof(dyn));
+        dyn.request.deviceHandle = pNv->device_handle;
+        dyn.request.dispHandle = pNv->disp_handle;
+        dyn.request.dpyId = st.reply.dpyId;
+        if (nvkms_call(pNv->fd, NVKMS_IOCTL_QUERY_DPY_DYNAMIC_DATA, &dyn,
+                       sizeof(dyn)) != 0) {
+            xf86DrvMsg(scrnIndex, X_INFO,
+                       "Connector %d: %s-%u dpy 0x%08x (dynamic query "
+                       "failed, errno %d)%s\n",
+                       i, NvKmsConnectorTypeString(st.reply.type),
+                       (unsigned)st.reply.typeIndex, (unsigned)dpy, errno,
+                       (dpy & pNv->boot_dpys) ? " [boot]" : "");
+        } else {
+            dyn.reply.name[sizeof(dyn.reply.name) - 1] = '\0';
+            xf86DrvMsg(scrnIndex, X_INFO,
+                       "Connector %d: %s-%u dpy 0x%08x %s \"%s\" max %ux%u%s\n",
+                       i, NvKmsConnectorTypeString(st.reply.type),
+                       (unsigned)st.reply.typeIndex, (unsigned)dpy,
+                       dyn.reply.connected ? "connected" : "not connected",
+                       dyn.reply.name,
+                       (unsigned)dyn.reply.maxWidthInPixels,
+                       (unsigned)dyn.reply.maxHeightInPixels,
+                       (dpy & pNv->boot_dpys) ? " [boot]" : "");
+        }
+
+        if (wanted != 0 && dpy == wanted)
+            found = NV_TRUE;
+    }
+
+    if (wanted == 0) {
+        pNv->selected_dpy = pNv->boot_dpys;
+        xf86DrvMsg(scrnIndex, X_INFO,
+                   "Driving the boot display 0x%08x (set Option "
+                   "\"DisplayId\" to a dpy id above to use another)\n",
+                   (unsigned)pNv->selected_dpy);
+    } else if (found) {
+        pNv->selected_dpy = wanted;
+        xf86DrvMsg(scrnIndex, X_CONFIG,
+                   "Driving display 0x%08x (Option \"DisplayId\")\n",
+                   (unsigned)wanted);
+    } else {
+        pNv->selected_dpy = pNv->boot_dpys;
+        xf86DrvMsg(scrnIndex, X_WARNING,
+                   "Option \"DisplayId\" 0x%08x matches no connector; "
+                   "driving the boot display 0x%08x\n",
+                   (unsigned)wanted, (unsigned)pNv->selected_dpy);
+    }
 }
 
 /*

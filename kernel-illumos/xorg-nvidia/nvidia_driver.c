@@ -49,12 +49,15 @@ static const struct pci_id_match nvidia_device_match[] = {
 /* Driver options */
 typedef enum {
     OPTION_NOACCEL,
-    OPTION_SHADOW_FB
+    OPTION_SHADOW_FB,
+    OPTION_DISPLAY_ID
 } NVIDIAOpts;
 
 static const OptionInfoRec NVIDIAOptions[] = {
     { OPTION_NOACCEL,   "NoAccel",   OPTV_BOOLEAN, {0}, FALSE },
     { OPTION_SHADOW_FB, "ShadowFB",  OPTV_BOOLEAN, {0}, FALSE },
+    /* Hex or decimal NVKMS dpy id to drive; the ids are logged at start-up. */
+    { OPTION_DISPLAY_ID, "DisplayId", OPTV_STRING, {0}, FALSE },
     { -1,               NULL,        OPTV_NONE,    {0}, FALSE }
 };
 
@@ -240,6 +243,33 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
 
     xf86DrvMsg(pScrn->scrnIndex, X_INFO, "Found %d heads, %d connectors\n",
                pNv->num_heads, pNv->num_connectors);
+
+    /* xorg.conf options, then list the displays and pick the one to drive */
+    {
+        const char *idStr;
+        NvU32 wanted = 0;
+
+        xf86CollectOptions(pScrn, NULL);
+        pNv->options = malloc(sizeof(NVIDIAOptions));
+        if (pNv->options != NULL) {
+            memcpy(pNv->options, NVIDIAOptions, sizeof(NVIDIAOptions));
+            xf86ProcessOptions(pScrn->scrnIndex, pScrn->options, pNv->options);
+            idStr = xf86GetOptValString(pNv->options, OPTION_DISPLAY_ID);
+            if (idStr != NULL) {
+                char *end = NULL;
+                unsigned long v = strtoul(idStr, &end, 0);
+
+                if (end == idStr || *end != '\0' || v == 0) {
+                    xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                               "Ignoring bad Option \"DisplayId\" \"%s\"\n",
+                               idStr);
+                } else {
+                    wanted = (NvU32)v;
+                }
+            }
+        }
+        NVIDIAEnumerateDpys(pNv, pScrn->scrnIndex, wanted);
+    }
 
     /* xf86SetGamma() and xf86ValidateModes() both dereference this */
     pScrn->monitor = pScrn->confScreen->monitor;
