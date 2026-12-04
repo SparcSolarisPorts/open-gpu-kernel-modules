@@ -74,37 +74,31 @@ one step at a time, and check each step's output.
        D=$PWD/_out/SunOS_sparcv9
        ls -l $D/nvidia.kmod $D/nvidia_modeset.kmod $D/nvidia.aliases
 
-3. Copy the modules and their `.conf` files.
+3. Stage the modules in `/opt/nvidia/` instead of `/kernel/drv/`.
 
-       sudo mkdir -p /kernel/drv/sparcv9
-       sudo cp $D/nvidia.kmod /kernel/drv/sparcv9/nvidia
-       sudo cp $D/nvidia_modeset.kmod /kernel/drv/sparcv9/nvidia_modeset
-       sudo cp nvidia/nvidia.conf /kernel/drv/nvidia.conf
-       sudo cp nvidia-modeset/nvidia_modeset.conf /kernel/drv/nvidia_modeset.conf
-       sudo chmod 755 /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset
-       sudo chmod 644 /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
-       ls -l /kernel/drv/sparcv9/nvidia /kernel/drv/sparcv9/nvidia_modeset \
-           /kernel/drv/nvidia.conf /kernel/drv/nvidia_modeset.conf
+       sudo mkdir -p /opt/nvidia/modules /opt/nvidia/conf
+       sudo cp $D/nvidia.kmod /opt/nvidia/modules/nvidia
+       sudo cp $D/nvidia_modeset.kmod /opt/nvidia/modules/nvidia_modeset
+       sudo cp nvidia/nvidia.conf /opt/nvidia/conf/nvidia.conf
+       sudo cp nvidia-modeset/nvidia_modeset.conf /opt/nvidia/conf/nvidia_modeset.conf
+       sudo chmod 755 /opt/nvidia/modules/nvidia /opt/nvidia/modules/nvidia_modeset
+       sudo chmod 644 /opt/nvidia/conf/nvidia.conf /opt/nvidia/conf/nvidia_modeset.conf
+       ls -l /opt/nvidia/modules/nvidia /opt/nvidia/modules/nvidia_modeset \
+           /opt/nvidia/conf/nvidia.conf /opt/nvidia/conf/nvidia_modeset.conf
 
    Every file must have a non-zero size. A zero-size file causes the "unable
    to determine file size" boot error.
+
+   **Important:** The modules are staged in `/opt/nvidia/` and NOT installed to
+   `/kernel/drv/` to prevent Solaris from auto-attaching the driver at boot,
+   which causes a deadlock. The startup service will install them at boot time.
 
 4. Check that the GSP firmware is present, and fetch it if not.
 
        ls -l /kernel/firmware/nvidia/*/
        ./get-gsp-firmware.sh
 
-5. Register the drivers **WITHOUT adding PCI aliases** to prevent auto-attach at boot.
-
-       sudo add_drv -m '* 0666 root sys' nvidia
-       sudo add_drv -m '* 0666 root sys' nvidia_modeset
-       sudo bootadm update-archive
-
-   **Important:** Do NOT use the `-i` flag with PCI aliases. The driver will be
-   loaded by a startup service instead of attaching automatically at boot. This
-   prevents a deadlock issue that occurs with concurrent driver initialization.
-
-6. Install the startup service that loads the driver at boot.
+5. Install the startup service that loads the driver at boot.
 
        sudo cp nvidia-startup.sh /lib/svc/method/nvidia-startup
        sudo chmod 755 /lib/svc/method/nvidia-startup
