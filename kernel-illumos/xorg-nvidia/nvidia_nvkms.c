@@ -39,12 +39,16 @@ NVIDIAOpenNVKMS(NVIDIAPtr pNv)
     /* Open nvidia-modeset */
     pNv->fd = open("/dev/nvidia-modeset", O_RDWR);
     if (pNv->fd < 0) {
+        xf86Msg(X_ERROR, "NVIDIA: open(/dev/nvidia-modeset) failed: %s (errno %d)\n",
+                strerror(errno), errno);
         return FALSE;
     }
 
     /* Open nvidia0 to keep GPU active */
     pNv->gpu_fd = open("/dev/nvidia0", O_RDWR);
     if (pNv->gpu_fd < 0) {
+        xf86Msg(X_ERROR, "NVIDIA: open(/dev/nvidia0) failed: %s (errno %d)\n",
+                strerror(errno), errno);
         close(pNv->fd);
         pNv->fd = -1;
         return FALSE;
