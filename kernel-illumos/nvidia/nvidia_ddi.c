@@ -136,7 +136,8 @@ nv_global_init(dev_info_t *dip)
 
     ASSERT(MUTEX_HELD(&nv_global_lock));
 
-    dev_err(dip, CE_NOTE, "nv_global_init: entered, thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "nv_global_init: ENTRY thread=%p nv_rm_initialized=%d nv_rm_initializing=%d", curthread, nv_rm_initialized, nv_rm_initializing);
+    dev_err(dip, CE_NOTE, "nv_global_init: lock state=%d", MUTEX_HELD(&nv_global_lock));
 
     if (nv_rm_initialized)
     {
@@ -145,8 +146,9 @@ nv_global_init(dev_info_t *dip)
     }
 
     /* Mark that we're initializing RM */
-    dev_err(dip, CE_NOTE, "nv_global_init: setting nv_rm_initializing=TRUE, thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "nv_global_init: about to set nv_rm_initializing=TRUE, thread=%p", curthread);
     nv_rm_initializing = NV_TRUE;
+    dev_err(dip, CE_NOTE, "nv_global_init: set nv_rm_initializing=TRUE DONE, thread=%p nv_rm_initializing=%d", curthread, nv_rm_initializing);
 
     dev_err(dip, CE_NOTE, "nv_global_init: calling nv_registry_load");
     nv_registry_load(dip);
@@ -195,22 +197,26 @@ nv_global_init(dev_info_t *dip)
      * that need the global lock. The nv_rm_initializing flag prevents other
      * threads from proceeding while we have the lock released.
      */
-    dev_err(dip, CE_NOTE, "nv_global_init: releasing lock before rm_init_rm, thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "nv_global_init: about to release lock before rm_init_rm, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
     mutex_exit(&nv_global_lock);
+    dev_err(dip, CE_NOTE, "nv_global_init: lock RELEASED, thread=%p lock_state=%d nv_rm_initializing=%d", curthread, MUTEX_HELD(&nv_global_lock), nv_rm_initializing);
 
-    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm");
+    dev_err(dip, CE_NOTE, "nv_global_init: calling rm_init_rm, thread=%p", curthread);
     if (!rm_init_rm(sp))
     {
         nv_printf(NV_DBG_ERRORS, "NVRM: rm_init_rm() failed!\n");
+        dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm FAILED, re-acquiring lock, thread=%p", curthread);
         mutex_enter(&nv_global_lock);
+        dev_err(dip, CE_NOTE, "nv_global_init: lock re-acquired after failure, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
         rc = EIO;
         goto fail_rm;
     }
-    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed");
+    dev_err(dip, CE_NOTE, "nv_global_init: rm_init_rm completed SUCCESS, thread=%p", curthread);
 
     /* Re-acquire the global lock */
-    dev_err(dip, CE_NOTE, "nv_global_init: re-acquiring lock after rm_init_rm, thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "nv_global_init: about to re-acquire lock after rm_init_rm, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
     mutex_enter(&nv_global_lock);
+    dev_err(dip, CE_NOTE, "nv_global_init: lock RE-ACQUIRED successfully, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
 
     nv_ctl_device.nv_state.os_state = &nv_ctl_device;
     nv_ctl_device.nv_state.flags = NV_FLAG_CONTROL;
@@ -811,18 +817,21 @@ nvidia_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
     if (!nv_dip_is_pseudo(dip))
         dev_err(dip, CE_NOTE, "attach requested");
 
-    dev_err(dip, CE_NOTE, "attach: about to mutex_enter(&nv_global_lock), thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "attach: ENTRY thread=%p cmd=%d dip=%p", curthread, cmd, dip);
+    dev_err(dip, CE_NOTE, "attach: about to mutex_enter(&nv_global_lock), thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
     mutex_enter(&nv_global_lock);
+    dev_err(dip, CE_NOTE, "attach: mutex_enter SUCCESS, thread=%p lock_state=%d", curthread, MUTEX_HELD(&nv_global_lock));
 
     /* Wait if another thread is already initializing RM */
+    dev_err(dip, CE_NOTE, "attach: checking nv_rm_initializing=%d nv_rm_initialized=%d thread=%p", nv_rm_initializing, nv_rm_initialized, curthread);
     while (nv_rm_initializing)
     {
-        dev_err(dip, CE_NOTE, "attach: waiting for concurrent RM init to complete, thread=%p", curthread);
+        dev_err(dip, CE_NOTE, "attach: WAITING for concurrent RM init to complete, thread=%p", curthread);
         cv_wait(&nv_global_cv, &nv_global_lock);
-        dev_err(dip, CE_NOTE, "attach: woke up from cv_wait, rechecking nv_rm_initializing=%d, thread=%p", nv_rm_initializing, curthread);
+        dev_err(dip, CE_NOTE, "attach: WOKE UP from cv_wait, rechecking nv_rm_initializing=%d, thread=%p", nv_rm_initializing, curthread);
     }
 
-    dev_err(dip, CE_NOTE, "attach: mutex acquired, calling nv_global_init, thread=%p", curthread);
+    dev_err(dip, CE_NOTE, "attach: past cv_wait loop, calling nv_global_init, thread=%p", curthread);
     rc = nv_global_init(dip);
     dev_err(dip, CE_NOTE, "attach: nv_global_init returned %d", rc);
     if (rc != 0)
