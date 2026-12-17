@@ -517,10 +517,26 @@ NV_STATUS RmIoctl(
             if (!bAccessApi)
             {
                 Nv04AllocWithSecInfo(pApi, secInfo);
+
+                MAPTRACE("escape RM_ALLOC hRoot=0x%x hParent=0x%x hNew=0x%x "
+                         "hClass=0x%x paramsSize=%u ctl=%d status=0x%x\n",
+                         pApi->hRoot, pApi->hObjectParent, pApi->hObjectNew,
+                         pApi->hClass, pApi->paramsSize,
+                         (int)((nv->flags & NV_FLAG_CONTROL) != 0),
+                         pApi->status);
             }
             else
             {
                 Nv04AllocWithAccessSecInfo(pApiAccess, secInfo);
+
+                MAPTRACE("escape RM_ALLOC(access) hRoot=0x%x hParent=0x%x "
+                         "hNew=0x%x hClass=0x%x paramsSize=%u ctl=%d "
+                         "status=0x%x\n",
+                         pApiAccess->hRoot, pApiAccess->hObjectParent,
+                         pApiAccess->hObjectNew, pApiAccess->hClass,
+                         pApiAccess->paramsSize,
+                         (int)((nv->flags & NV_FLAG_CONTROL) != 0),
+                         pApiAccess->status);
             }
 
             break;
@@ -539,6 +555,10 @@ NV_STATUS RmIoctl(
             NV_CTL_DEVICE_ONLY(nv);
 
             Nv01FreeWithSecInfo(pApi, secInfo);
+
+            MAPTRACE("escape RM_FREE hRoot=0x%x hParent=0x%x hOld=0x%x "
+                     "status=0x%x\n", pApi->hRoot, pApi->hObjectParent,
+                     pApi->hObjectOld, pApi->status);
 
             if (pApi->status == NV_OK &&
                 pApi->hObjectOld == pApi->hRoot)
@@ -876,6 +896,14 @@ NV_STATUS RmIoctl(
             }
 
             Nv04ControlWithSecInfo(pApi, secInfo);
+
+            if (pApi->status != NV_OK)
+            {
+                MAPTRACE("escape RM_CONTROL failed hClient=0x%x hObject=0x%x "
+                         "cmd=0x%x flags=0x%x paramsSize=%u status=0x%x\n",
+                         pApi->hClient, pApi->hObject, pApi->cmd,
+                         pApi->flags, pApi->paramsSize, pApi->status);
+            }
 
             if ((pApi->status != NV_OK) && (priv != NULL))
             {

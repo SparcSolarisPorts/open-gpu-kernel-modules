@@ -38,6 +38,23 @@
 
 #include "ctrl/ctrl0000/ctrl0000event.h" // NV0000_CTRL_EVENT_SET_NOTIFICATION_ACTION_*
 
+/*
+ * Solaris/SPARC bring-up trace for the GSP event path. Default on; compile
+ * out with -DNV_MAPTRACE=0. Mirrors the macro in escape.c.
+ */
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#ifndef MAPTRACE
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    NV_PRINTF(LEVEL_ERROR, "MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+#endif
+
 static NV_STATUS _eventRpcForType(NvHandle hClient, NvHandle hObject);
 static void eventSystemDequeueEventLatest(SystemEventQueueList *pQueue);
 
@@ -146,6 +163,19 @@ eventapiConstruct_IMPL
                                              &pSourceRef));
             }
 
+            MAPTRACE("eventapiConstruct: class=0x%x hClient=0x%x hEvent=0x%x "
+                     "hParentClient=0x%x hSrcResource=0x%x hNotifierClient=0x%x "
+                     "hNotifierResource=0x%x hChannel=0x%x notifyIndex=0x%x "
+                     "fwClient=%d srcExternalClass=0x%x srcInternalClass=0x%x\n",
+                     pResourceRef->externalClassId, pRsClient->hClient,
+                     pResourceRef->hResource, hParentClient,
+                     pNv0050AllocParams->hSrcResource,
+                     pEvent->hNotifierClient, pEvent->hNotifierResource,
+                     hChannel, pNv0050AllocParams->notifyIndex,
+                     (int)IS_FW_CLIENT(pGpu),
+                     (pSourceRef != NULL) ? pSourceRef->externalClassId : 0,
+                     (pSourceRef != NULL) ? (NvU32)pSourceRef->internalClassId : 0);
+
             if (
                 !(IS_FW_CLIENT(pGpu) && (pSourceRef->internalClassId == classId(KernelHostVgpuDeviceApi))) &&
                 (IS_VIRTUAL_WITHOUT_SRIOV(pGpu) ||
@@ -168,6 +198,11 @@ eventapiConstruct_IMPL
                                       pResourceRef->externalClassId,
                                       pNv0050AllocParams->notifyIndex,
                                       rmStatus);
+
+                MAPTRACE("eventapiConstruct: NV_RM_RPC_ALLOC_EVENT status=0x%x "
+                         "hClient=0x%x hEvent=0x%x hNotifierResource=0x%x\n",
+                         rmStatus, pRsClient->hClient, pResourceRef->hResource,
+                         pEvent->hNotifierResource);
             }
         }
 
