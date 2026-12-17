@@ -41,6 +41,21 @@
 
 #include <sys/taskq_impl.h>
 
+/*
+ * MAPTRACE: diagnostics for the user mapping path.  Every line carries the
+ * "NVRM: MAPTRACE" tag.  Build with -DNV_MAPTRACE=0 to compile it out.
+ */
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    nv_printf(NV_DBG_ERRORS, "NVRM: MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+
 static void            *nv_clone_ss;
 static id_space_t      *nv_clone_ids;
 static krwlock_t        nv_clone_lock;
@@ -683,15 +698,27 @@ nvidia_devmap(dev_t dev, devmap_cookie_t dhp, offset_t off, size_t len,
     nv_alloc_mapping_list_node_t *node;
     int rc;
 
+    MAPTRACE("nvidia_devmap: enter minor=%u off=0x%llx len=0x%llx model=0x%x\n",
+        (unsigned int)getminor(dev), (unsigned long long)off,
+        (unsigned long long)len, model);
+
     nvifp = nv_file_private_hold(dev);
     if (nvifp == NULL)
+    {
+        MAPTRACE("nvidia_devmap: nv_file_private_hold(minor=%u) failed "
+            "-> ENXIO\n", (unsigned int)getminor(dev));
         return (ENXIO);
+    }
 
     /* Do not allow mmap on an fd into which RM objects have been exported. */
     if (nvifp->console_only ||
         (nvifp->kind != NV_NODE_CTL && nvifp->kind != NV_NODE_GPU) ||
         nvifp->nvfp.handles != NULL || nvifp->nvis == NULL)
     {
+        MAPTRACE("nvidia_devmap: fd rejected console_only=%d kind=%d "
+            "handles=%p nvis=%p -> EINVAL\n", (int)nvifp->console_only,
+            (int)nvifp->kind, (void *)nvifp->nvfp.handles,
+            (void *)nvifp->nvis);
         nv_file_private_rele(nvifp);
         return (EINVAL);
     }
@@ -713,6 +740,9 @@ nvidia_devmap(dev_t dev, devmap_cookie_t dhp, offset_t off, size_t len,
     }
     rw_exit(&nvifp->file_va_lock);
 
+    MAPTRACE("nvidia_devmap: return rc=%d maplen=0x%llx\n", rc,
+        (unsigned long long)((rc == 0 && maplen != NULL) ? *maplen : 0));
+
     nv_file_private_rele(nvifp);
     return (rc);
 }
@@ -730,9 +760,19 @@ nvidia_segmap(dev_t dev, off_t off, struct as *as, caddr_t *addrp, off_t len,
     NvU32 ctx_prot = 0;
     NvBool valid = NV_FALSE;
 
+    int rc;
+
+    MAPTRACE("nvidia_segmap: enter minor=%u off=0x%llx len=0x%llx prot=0x%x "
+        "maxprot=0x%x flags=0x%x\n", (unsigned int)getminor(dev),
+        (long long)off, (long long)len, prot, maxprot, flags);
+
     nvifp = nv_file_private_hold(dev);
     if (nvifp == NULL)
+    {
+        MAPTRACE("nvidia_segmap: nv_file_private_hold(minor=%u) failed "
+            "-> ENXIO\n", (unsigned int)getminor(dev));
         return (ENXIO);
+    }
 
     if (nvifp->console_only)
     {
@@ -751,20 +791,37 @@ nvidia_segmap(dev_t dev, off_t off, struct as *as, caddr_t *addrp, off_t len,
     nv_file_private_rele(nvifp);
 
     if (!valid)
+    {
+        MAPTRACE("nvidia_segmap: no valid mapping context on this fd "
+            "-> EINVAL\n");
         return (EINVAL);
+    }
 
     if ((flags & MAP_TYPE) != MAP_SHARED)
+    {
+        MAPTRACE("nvidia_segmap: flags 0x%x are not MAP_SHARED -> EINVAL\n",
+            flags);
         return (EINVAL);
+    }
 
     if ((ctx_prot & NV_PROTECT_WRITEABLE) == 0)
     {
         if (prot & PROT_WRITE)
+        {
+            MAPTRACE("nvidia_segmap: context prot 0x%x is read-only but "
+                "PROT_WRITE requested -> EACCES\n", ctx_prot);
             return (EACCES);
+        }
         maxprot &= ~PROT_WRITE;
     }
 
-    return devmap_setup(dev, (offset_t)off, as, addrp, (size_t)len, prot,
+    rc = devmap_setup(dev, (offset_t)off, as, addrp, (size_t)len, prot,
         maxprot, flags, credp);
+
+    MAPTRACE("nvidia_segmap: devmap_setup rc=%d addr=%p\n", rc,
+        (void *)((rc == 0 && addrp != NULL) ? *addrp : NULL));
+
+    return (rc);
 }
 
 nv_alloc_mapping_list_node_t** NV_API_CALL

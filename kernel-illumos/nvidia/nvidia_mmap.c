@@ -44,6 +44,41 @@
 #include <vm/page.h>
 
 /*
+ * MAPTRACE: diagnostics for the user mapping path.  Every line carries the
+ * "NVRM: MAPTRACE" tag.  Build with -DNV_MAPTRACE=0 to compile it out.
+ */
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    nv_printf(NV_DBG_ERRORS, "NVRM: MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+
+/*
+ * Solaris devmap(9E) passes the application's mmap() length and requires the
+ * returned *maplen to be a multiple of the page size.  RM authorizes the whole
+ * mapping context (memArea), which is already page-granular, so a short final
+ * request is rounded up to cover the context's next whole page and no further.
+ */
+static size_t
+nv_devmap_round_len(offset_t off, size_t len, NvU64 area)
+{
+    NvU64 end, span;
+
+    end = (NvU64)off + len;
+    end = (end + MMU_PAGEOFFSET) & ~(NvU64)MMU_PAGEOFFSET;
+    if (end > area)
+        end = area;
+    span = end - (NvU64)off;
+
+    return ((span > (NvU64)len) ? (size_t)span : len);
+}
+
+/*
  * devmap callbacks.  Each user mapping gets an nv_devmap_priv_t on the open
  * instance's list; dup and partial unmap create more.  Sysmem mappings hold
  * a reference on the allocation so an early nv_free_pages() cannot free
@@ -278,6 +313,9 @@ nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
         len > mmu_ptob(at->num_pages - mmap_context->page_index))
         return (ERANGE);
 
+    len = nv_devmap_round_len(off, len,
+        mmu_ptob(at->num_pages - mmap_context->page_index));
+
     aoff = (offset_t)mmu_ptob(mmap_context->page_index);
 
     if (at->flags.peer_io)
@@ -333,6 +371,9 @@ nv_devmap_sysmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
     rc = devmap_umem_setup(dhp, at->dip, &nv_devmap_callbacks, at->umem_cookie,
         aoff, len, nv_prot_to_maxprot(mmap_context->prot), flags, NULL);
 #endif
+    MAPTRACE("nv_devmap_sysmem: devmap_umem_setup rc=%d aoff=0x%llx "
+        "len=0x%llx flags=0x%x\n", rc, (unsigned long long)aoff,
+        (unsigned long long)len, flags);
     if (rc != 0)
         return (rc);
 
@@ -401,6 +442,26 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
         return (ENXIO);
     }
 
+    MAPTRACE("nv_devmap_devmem: enter off=0x%llx len=0x%llx areaSize=0x%llx "
+        "numRanges=%u range0=0x%llx+0x%llx access=0x%llx+0x%llx prot=0x%x "
+        "caching=%u mmu_pagesize=0x%llx\n",
+        (unsigned long long)off, (unsigned long long)len,
+        (unsigned long long)memareaSize(mmap_context->memArea),
+        (unsigned int)mmap_context->memArea.numRanges,
+        (unsigned long long)mmap_context->memArea.pRanges[0].start,
+        (unsigned long long)mmap_context->memArea.pRanges[0].size,
+        (unsigned long long)access_start, (unsigned long long)access_len,
+        (unsigned int)mmap_context->prot, (unsigned int)mmap_context->caching,
+        (unsigned long long)MMU_PAGESIZE);
+
+    /*
+     * The application's mmap() length need not be a page multiple (Mesa maps
+     * 4 KiB), but devmap_devmem_setup() needs whole pages and devmap(9E)
+     * requires *maplen to be one.  Round up, never past the memArea RM
+     * authorized; the checks below reject a span that is still unaligned.
+     */
+    len = nv_devmap_round_len(off, len, memareaSize(mmap_context->memArea));
+
     for (i = 0; i < mmap_context->memArea.numRanges; i++)
     {
         MemoryRange *r = &mmap_context->memArea.pRanges[i];
@@ -413,6 +474,10 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
         }
         cur += r->size;
     }
+
+    MAPTRACE("nv_devmap_devmem: rounded len=0x%llx start=0x%llx size=0x%llx\n",
+        (unsigned long long)len, (unsigned long long)start,
+        (unsigned long long)size);
 
     if (size == 0 || (start & MMU_PAGEOFFSET) != 0 || (size & MMU_PAGEOFFSET) != 0)
     {
@@ -487,14 +552,27 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
     if (!nvis->safe_to_mmap)
     {
         sema_v(&nvis->mmap_lock);
+        MAPTRACE("nv_devmap_devmem: safe_to_mmap is false -> EAGAIN\n");
         return (EAGAIN);
     }
     nvis->all_mappings_revoked = NV_FALSE;
     sema_v(&nvis->mmap_lock);
 
+    MAPTRACE("nv_devmap_devmem: setup bar=%u rnumber=%u roff=0x%llx "
+        "size=0x%llx dataorder=0x%x barCpu=0x%llx barSize=0x%llx\n",
+        (unsigned int)bar, rnumber,
+        (unsigned long long)(start - nv->bars[bar].cpu_address),
+        (unsigned long long)size, (unsigned int)acc.devacc_attr_dataorder,
+        (unsigned long long)nv->bars[bar].cpu_address,
+        (unsigned long long)nv->bars[bar].size);
+
     rc = devmap_devmem_setup(dhp, nvis->dip, &nv_devmap_callbacks, rnumber,
         (offset_t)(start - nv->bars[bar].cpu_address), (size_t)size,
         nv_prot_to_maxprot(mmap_context->prot), 0, &acc);
+
+    MAPTRACE("nv_devmap_devmem: devmap_devmem_setup rc=%d maplen=0x%llx\n",
+        rc, (unsigned long long)size);
+
     if (rc != 0)
         return (rc);
 
