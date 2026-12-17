@@ -1176,6 +1176,24 @@ NV_STATUS osUnlockMem(
     return NV_ERR_NOT_SUPPORTED;
 }
 
+//
+// MAPTRACE: diagnostics for the user mapping path (osMapGPU,
+// osMapPciMemoryAreaUser).  Every line carries the "MAPTRACE" tag.  Build with
+// -DNV_MAPTRACE=0 to compile it out.
+//
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#ifndef MAPTRACE
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    NV_PRINTF(LEVEL_ERROR, "MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+#endif
+
 NV_STATUS osMapPciMemoryAreaUser
 (
     OS_GPU_INFO *pOsGpuInfo,
@@ -1190,6 +1208,13 @@ NV_STATUS osMapPciMemoryAreaUser
     NvU64 origStart;
     NvU64 origSize;
     NvU64 diffStart;
+
+    MAPTRACE("osMapPciMemoryAreaUser: numRanges=%llu start=0x%llx "
+             "size=0x%llx protect=0x%x mode=%u os_page_size=0x%llx\n",
+             (NvU64)memArea.numRanges,
+             (memArea.numRanges != 0) ? (NvU64)memArea.pRanges[0].start : (NvU64)0,
+             (memArea.numRanges != 0) ? (NvU64)memArea.pRanges[0].size : (NvU64)0,
+             protect, mode, (NvU64)os_page_size);
 
     if (memArea.numRanges == 0)
     {
@@ -1221,6 +1246,11 @@ NV_STATUS osMapPciMemoryAreaUser
         tNvuap.contig = NV_TRUE;
 
         ppNvuap = (nv_usermap_access_params_t **) tlsEntryAcquire(TLS_ENTRY_ID_MAPPING_CONTEXT);
+        if (ppNvuap == NULL)
+        {
+            MAPTRACE("osMapPciMemoryAreaUser: tlsEntryAcquire("
+                     "MAPPING_CONTEXT) returned NULL\n");
+        }
         NV_ASSERT_OR_RETURN(ppNvuap != NULL, NV_ERR_INVALID_STATE);
 
         NV_ASSERT_OK_OR_GOTO(status,
@@ -1240,14 +1270,23 @@ NV_STATUS osMapPciMemoryAreaUser
         goto unalign_and_return;
 
 free_nvuap:
+        MAPTRACE("osMapPciMemoryAreaUser: os_alloc_mem(pRanges, %llu) "
+                 "failed status=0x%x\n", totalRangeSize, status);
         os_free_mem(*ppNvuap);
 free_tls:
+        MAPTRACE("osMapPciMemoryAreaUser: error exit status=0x%x "
+                 "(os_alloc_mem(ctx, %llu) or pRanges alloc failed)\n",
+                 status, (NvU64)sizeof(nv_alloc_mapping_context_t));
         tlsEntryRelease(TLS_ENTRY_ID_MAPPING_CONTEXT);
     }
 unalign_and_return:
     memArea.pRanges[memArea.numRanges - 1llu].size =  origSize;
     memArea.pRanges[0].size -= diffStart;
     memArea.pRanges[0].start = origStart;
+
+    MAPTRACE("osMapPciMemoryAreaUser: return status=0x%x vaddr=" NvP64_fmt "\n",
+             status, *pVirtualAddress);
+
     return status;
 }
 
@@ -1408,6 +1447,11 @@ NV_STATUS osMapGPU(
 {
     NV_STATUS rmStatus = NV_OK;
 
+    MAPTRACE("osMapGPU: privLevel=%d (kernel>=%d) offset=0x%llx length=0x%llx "
+             "protect=0x%x gpuPhysAddr=0x%llx\n",
+             (int)privLevel, (int)RS_PRIV_LEVEL_KERNEL,
+             offset, length, Protect, (NvU64)pGpu->busInfo.gpuPhysAddr);
+
     if (privLevel >= RS_PRIV_LEVEL_KERNEL)
     {
         if (!portSafeAddU64((NvUPtr)pGpu->deviceMappings[0].gpuNvAddr, offset, (NvU64*)pAddress))
@@ -1424,6 +1468,9 @@ NV_STATUS osMapGPU(
         }
         else
         {
+            MAPTRACE("osMapGPU: user map busAddress=0x%llx length=0x%llx\n",
+                     (NvU64)busAddress, length);
+
             rmStatus = osMapPciMemoryUser(pGpu->pOsGpuInfo,
                                           busAddress,
                                           length,
@@ -1433,6 +1480,8 @@ NV_STATUS osMapGPU(
                                           NV_MEMORY_UNCACHED);
         }
     }
+
+    MAPTRACE("osMapGPU: return status=0x%x\n", rmStatus);
 
     return rmStatus;
 }

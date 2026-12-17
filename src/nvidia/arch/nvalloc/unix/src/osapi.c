@@ -90,6 +90,24 @@
 #include "gpu/bus/kern_bus.h"
 
 //
+// MAPTRACE: diagnostics for the user mmap-context path
+// (rm_create_mmap_context and RmCreateMmapContextLocked).  Every line carries
+// the "MAPTRACE" tag.  Build with -DNV_MAPTRACE=0 to compile it out.
+//
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#ifndef MAPTRACE
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    NV_PRINTF(LEVEL_ERROR, "MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+#endif
+
+//
 // If timer callback comes when PM resume is in progress, then it can't be
 // serviced. The timer needs to be rescheduled in this case. This time controls
 // the duration of rescheduling.
@@ -2261,6 +2279,8 @@ static NV_STATUS RmValidateMmapRequest(
 
     if (osIsAdministrator())
     {
+        MAPTRACE("RmValidateMmapRequest: administrator, offset=0x%llx "
+                 "length=0x%llx -> NV_OK (read/write)\n", offset, length);
         *pProtection = NV_PROTECT_READ_WRITE;
         return NV_OK;
     }
@@ -2272,6 +2292,10 @@ static NV_STATUS RmValidateMmapRequest(
                              pNv->rmapi.hSubDevice,
                              NV2080_CTRL_CMD_GPU_VALIDATE_MEM_MAP_REQUEST,
                              &params, sizeof(params));
+
+    MAPTRACE("RmValidateMmapRequest: non-admin, offset=0x%llx length=0x%llx "
+             "VALIDATE_MEM_MAP_REQUEST status=0x%x protection=0x%x\n",
+             offset, length, status, (NvU32)params.protection);
 
     if (status == NV_OK)
     {
@@ -2472,6 +2496,12 @@ static NV_STATUS RmCreateMmapContextLocked(
     nv_usermap_access_params_t *nvuap = NULL;
     NvBool bClientMap = (pClient->hClient == hDevice);
 
+    MAPTRACE("RmCreateMmapContextLocked: hClient=0x%x hDevice=0x%x "
+             "hMemory=0x%x addr=0x%llx size=0x%llx offset=0x%llx "
+             "caching=%u fd=%d bClientMap=%d\n",
+             pClient->hClient, hDevice, hMemory, addr, size, offset,
+             cachingType, (int)fd, (int)bClientMap);
+
     if (!bClientMap)
     {
         if (CliSetGpuContext(pClient->hClient, hDevice, &pGpu, NULL) != NV_OK)
@@ -2480,7 +2510,12 @@ static NV_STATUS RmCreateMmapContextLocked(
 
             status = subdeviceGetByHandle(pClient, hDevice, &pSubdevice);
             if (status != NV_OK)
+            {
+                MAPTRACE("RmCreateMmapContextLocked: CliSetGpuContext and "
+                         "subdeviceGetByHandle(hDevice=0x%x) failed "
+                         "status=0x%x\n", hDevice, status);
                 return status;
+            }
 
             pGpu = GPU_RES_GET_GPU(pSubdevice);
 
@@ -2497,8 +2532,18 @@ static NV_STATUS RmCreateMmapContextLocked(
         // to figure out what the correct pNv is
         //
         pNv = NV_GET_NV_STATE(pGpu);
+
+        MAPTRACE("RmCreateMmapContextLocked: staged TLS mapping context "
+                 "found nvuap=%p pGpu=%p pNv=%p access_start=0x%llx "
+                 "access_size=0x%llx numRanges=%llu\n",
+                 nvuap, pGpu, pNv, (NvU64)nvuap->access_start,
+                 (NvU64)nvuap->access_size, (NvU64)nvuap->memArea.numRanges);
+
         goto add_ctx_to_file;
     }
+
+    MAPTRACE("RmCreateMmapContextLocked: no staged TLS context, "
+             "building one (pGpu=%p)\n", pGpu);
 
     NV_ASSERT_OK_OR_RETURN(os_alloc_mem((void**)&nvuap, sizeof(nv_usermap_access_params_t)));
     portMemSet(nvuap, 0, sizeof(nv_usermap_access_params_t));
@@ -2525,6 +2570,15 @@ static NV_STATUS RmCreateMmapContextLocked(
         bHostCoherentFbOffset = !bCoherentAtsCpuOffset &&
             IS_COHERENT_FB_OFFSET(pGpu, pKernelMemorySystem, addr, size);
     }
+    MAPTRACE("RmCreateMmapContextLocked: branch select pNv=%p addr=0x%llx "
+             "size=0x%llx isReg=%d isFb=%d isImem=%d coherentAts=%d "
+             "hostCoherentFb=%d\n",
+             pNv, addr, size,
+             (pNv != NULL) ? (int)IS_REG_OFFSET(pNv, addr, size) : -1,
+             (pNv != NULL) ? (int)IS_FB_OFFSET(pNv, addr, size) : -1,
+             (pNv != NULL) ? (int)IS_IMEM_OFFSET(pNv, addr, size) : -1,
+             (int)bCoherentAtsCpuOffset, (int)bHostCoherentFbOffset);
+
     //
     // If no device is given, or the address isn't in the given device's BARs,
     // validate this as a system memory mapping and associate it with the
@@ -2544,6 +2598,11 @@ static NV_STATUS RmCreateMmapContextLocked(
         //
         status = RmGetAllocPrivate(pRmClient, hMemory, addr, size, &prot, &pAllocPriv,
                                    &pageIndex);
+
+        MAPTRACE("RmCreateMmapContextLocked: sysmem branch "
+                 "RmGetAllocPrivate status=0x%x prot=0x%x pAllocPriv=%p "
+                 "pageIndex=%llu\n",
+                 status, prot, pAllocPriv, pageIndex);
 
         if (status != NV_OK)
         {
@@ -2584,9 +2643,17 @@ static NV_STATUS RmCreateMmapContextLocked(
 
         NV_ASSERT_OK_OR_GOTO(status, RmSetUserMapAccessRange(nvuap), done);
 
+        MAPTRACE("RmCreateMmapContextLocked: BAR branch "
+                 "access_start=0x%llx access_size=0x%llx\n",
+                 (NvU64)nvuap->access_start, (NvU64)nvuap->access_size);
+
         // Validate the mapping request for BAR's.
         status = RmValidateMmapRequest(pNv, nvuap->access_start,
                                        nvuap->access_size, &prot);
+
+        MAPTRACE("RmCreateMmapContextLocked: BAR branch "
+                 "RmValidateMmapRequest status=0x%x prot=0x%x\n", status, prot);
+
         if (status != NV_OK)
         {
             goto done;
@@ -2594,10 +2661,18 @@ static NV_STATUS RmCreateMmapContextLocked(
     }
 
 add_ctx_to_file:
+    MAPTRACE("RmCreateMmapContextLocked: nv_add_mapping_context_to_file "
+             "pNv=%p prot=0x%x pAllocPriv=%p pageIndex=%llu fd=%d\n",
+             pNv, prot, pAllocPriv, pageIndex, (int)fd);
+
     status = nv_add_mapping_context_to_file(pNv, nvuap, prot, pAllocPriv,
                                             pageIndex, fd);
 
+    MAPTRACE("RmCreateMmapContextLocked: nv_add_mapping_context_to_file "
+             "status=0x%x\n", status);
+
 done:
+    MAPTRACE("RmCreateMmapContextLocked: return status=0x%x\n", status);
     os_free_mem(nvuap->memArea.pRanges);
 free_nvuap:
     os_free_mem(nvuap);
@@ -2617,6 +2692,13 @@ NV_STATUS rm_create_mmap_context(
 )
 {
     NV_STATUS rmStatus = NV_OK;
+
+    MAPTRACE("rm_create_mmap_context: enter hClient=0x%x hDevice=0x%x "
+             "hMemory=0x%x address=0x%llx size=0x%llx offset=0x%llx "
+             "caching=%u fd=%d\n",
+             hClient, hDevice, hMemory, (NvU64)address, size, offset,
+             cachingType, (int)fd);
+
     // LOCK: acquire API lock
     if ((rmStatus = rmapiLockAcquire(RMAPI_LOCK_FLAGS_READ, RM_LOCK_MODULES_OSAPI)) == NV_OK)
     {
@@ -2626,6 +2708,8 @@ NV_STATUS rm_create_mmap_context(
         if (NV_OK != serverutilAcquireClient(hClient, LOCK_ACCESS_READ, &pClientEntry,
                 &pRmClient))
         {
+            MAPTRACE("rm_create_mmap_context: serverutilAcquireClient("
+                     "0x%x) failed -> NV_ERR_INVALID_CLIENT\n", hClient);
             // UNLOCK: release API lock
             rmapiLockRelease();
             return NV_ERR_INVALID_CLIENT;
@@ -2633,6 +2717,9 @@ NV_STATUS rm_create_mmap_context(
 
         if (pRmClient->ProcID != osGetCurrentProcess())
         {
+            MAPTRACE("rm_create_mmap_context: ProcID mismatch client=%u "
+                     "current=%u -> NV_ERR_INVALID_CLIENT\n",
+                     (NvU32)pRmClient->ProcID, (NvU32)osGetCurrentProcess());
             rmStatus = NV_ERR_INVALID_CLIENT;
         }
         // LOCK: acquire GPUs lock
@@ -2644,12 +2731,24 @@ NV_STATUS rm_create_mmap_context(
             // UNLOCK: release GPUs lock
             rmGpuLocksRelease(GPUS_LOCK_FLAGS_NONE, NULL);
         }
+        else
+        {
+            MAPTRACE("rm_create_mmap_context: rmGpuLocksAcquire failed "
+                     "status=0x%x\n", rmStatus);
+        }
 
         serverutilReleaseClient(LOCK_ACCESS_READ, pClientEntry);
 
         // UNLOCK: release API lock
         rmapiLockRelease();
     }
+    else
+    {
+        MAPTRACE("rm_create_mmap_context: rmapiLockAcquire failed "
+                 "status=0x%x\n", rmStatus);
+    }
+
+    MAPTRACE("rm_create_mmap_context: return status=0x%x\n", rmStatus);
 
     return rmStatus;
 }

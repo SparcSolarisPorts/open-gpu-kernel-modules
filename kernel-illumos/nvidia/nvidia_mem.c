@@ -665,6 +665,21 @@ NV_STATUS NV_API_CALL os_match_mmap_offset(
 }
 
 /*
+ * MAPTRACE: diagnostics for the user mapping path.  Every line carries the
+ * "NVRM: MAPTRACE" tag.  Build with -DNV_MAPTRACE=0 to compile it out.
+ */
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    nv_printf(NV_DBG_ERRORS, "NVRM: MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+
+/*
  * Records what the next mmap() of fd maps.  NVIDIA userspace opens a new fd
  * for every mapping, so only one context per open instance is accepted.
  */
@@ -687,9 +702,24 @@ NV_STATUS NV_API_CALL nv_add_mapping_context_to_file(
 
     nvfp = nv_get_file_private(fd, NV_IS_CTL_DEVICE(nv), &priv);
     if (nvfp == NULL)
+    {
+        MAPTRACE("nv_add_mapping_context_to_file: "
+            "nv_get_file_private(fd=%d, ctl=%d) failed -> "
+            "NV_ERR_INVALID_ARGUMENT\n",
+            (int)fd, (int)NV_IS_CTL_DEVICE(nv));
         return NV_ERR_INVALID_ARGUMENT;
+    }
 
     nvifp = nv_get_nvifp_from_nvfp(nvfp);
+
+    MAPTRACE("nv_add_mapping_context_to_file: enter fd=%d "
+        "ctl=%d prot=0x%x pAllocPriv=%p pageIndex=%llu numRanges=%llu "
+        "access_start=0x%llx access_size=0x%llx\n",
+        (int)fd, (int)NV_IS_CTL_DEVICE(nv), prot, pAllocPriv,
+        (unsigned long long)pageIndex,
+        (unsigned long long)nvuap->memArea.numRanges,
+        (unsigned long long)nvuap->access_start,
+        (unsigned long long)nvuap->access_size);
 
     node = kmem_zalloc(sizeof (*node), KM_SLEEP);
     nvamc = &node->context;
@@ -705,6 +735,12 @@ NV_STATUS NV_API_CALL nv_add_mapping_context_to_file(
             nvuap->memArea.numRanges == 0 ||
             nvuap->memArea.numRanges > (SIZE_MAX / sizeof (MemoryRange)))
         {
+            MAPTRACE("nv_add_mapping_context_to_file: GPU fd "
+                "rejected nvis=%p nv_match=%d numRanges=%llu -> "
+                "NV_ERR_INVALID_ARGUMENT\n",
+                nvifp->nvis,
+                (int)(nvifp->nvis != NULL && NV_STATE_PTR(nvifp->nvis) == nv),
+                (unsigned long long)nvuap->memArea.numRanges);
             status = NV_ERR_INVALID_ARGUMENT;
             goto fail;
         }
@@ -735,12 +771,21 @@ NV_STATUS NV_API_CALL nv_add_mapping_context_to_file(
     }
     else
     {
+        MAPTRACE("nv_add_mapping_context_to_file: fd=%d already "
+            "has a mapping context -> NV_ERR_STATE_IN_USE\n", (int)fd);
         status = NV_ERR_STATE_IN_USE;
     }
     nv_release_file_va(nvfp, NV_TRUE);
 
     if (node == NULL)
     {
+        MAPTRACE("nv_add_mapping_context_to_file: recorded fd=%d "
+            "ctl=%d prot=0x%x caching=%u numRanges=%llu access_start=0x%llx "
+            "access_size=0x%llx\n",
+            (int)fd, (int)NV_IS_CTL_DEVICE(nv), prot, nvuap->caching,
+            (unsigned long long)nvuap->memArea.numRanges,
+            (unsigned long long)nvuap->access_start,
+            (unsigned long long)nvuap->access_size);
         nv_put_file_private(priv);
         return NV_OK;
     }

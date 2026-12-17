@@ -113,10 +113,30 @@ ct_assert(NVOS33_FLAGS_CACHING_TYPE_DEFAULT       == NV_MEMORY_DEFAULT);
 ct_assert(NVOS33_FLAGS_CACHING_TYPE_UNCACHED_WEAK == NV_MEMORY_UNCACHED_WEAK);
 
 //
+// MAPTRACE: diagnostics for the CPU map path (see kernel-illumos notes).
+// Every line carries the "MAPTRACE" tag.  Build with -DNV_MAPTRACE=0 to
+// compile it out.
+//
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#ifndef MAPTRACE
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    NV_PRINTF(LEVEL_ERROR, "MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+#endif
+
+//
 // Map memory entry points.
 //
-NV_STATUS
-memMap_IMPL
+// memMap_IMPL() below is a logging wrapper around _memMapBody().
+//
+static NV_STATUS
+_memMapBody
 (
     Memory *pMemory,
     CALL_CONTEXT *pCallContext,
@@ -280,12 +300,27 @@ memMap_IMPL
 
     if (pGpu != NULL)
     {
-        NV_ASSERT_OK_OR_RETURN(rmapiGetEffectiveAddrSpace(pGpu, memdescGetMemDescFromGpu(pMemDesc, pGpu), pMapParams->flags, &effectiveAddrSpace));
+        rmStatus = rmapiGetEffectiveAddrSpace(pGpu, memdescGetMemDescFromGpu(pMemDesc, pGpu), pMapParams->flags, &effectiveAddrSpace);
+        if (rmStatus != NV_OK)
+        {
+            MAPTRACE("memMap body: rmapiGetEffectiveAddrSpace failed "
+                     "status=0x%x memdescAddrSpace=%d\n",
+                     rmStatus, (int)memdescGetAddressSpace(pMemDesc));
+        }
+        NV_ASSERT_OK_OR_RETURN(rmStatus);
     }
     else
     {
         effectiveAddrSpace = ADDR_SYSMEM;
     }
+
+    MAPTRACE("memMap body: pGpu=%p pMemDesc=%p effectiveAddrSpace=%d "
+             "memdescAddrSpace=%d pteArray0=0x%llx memLength=0x%llx "
+             "catClass=0x%x\n",
+             pGpu, pMemDesc, (int)effectiveAddrSpace,
+             (pMemDesc != NULL) ? (int)memdescGetAddressSpace(pMemDesc) : -1,
+             (pMemDesc != NULL) ? (NvU64)pMemDesc->_pteArray[0] : (NvU64)0,
+             (NvU64)pMemoryInfo->Length, pMemoryInfo->categoryClassId);
 
     //
     // MEMDESC_FLAGS_MAP_SYSCOH_OVER_BAR1 indicates a special mapping type of HW registers,
@@ -679,6 +714,14 @@ memMap_IMPL
             privLevel = RS_PRIV_LEVEL_USER;
         }
 
+        MAPTRACE("memMap REGMEM: privLevel=%d clientAdmin=%d "
+                 "skipPrivCheck=%d busOffset=0x%llx length=0x%llx\n",
+                 (int)privLevel,
+                 (int)rmclientIsAdmin(pClient, rmclientGetCachedPrivilege(pClient)),
+                 (int)memdescGetFlag(pMemDesc, MEMDESC_FLAGS_SKIP_REGMEM_PRIV_CHECK),
+                 (NvU64)(pMapParams->offset + pMemDesc->_pteArray[0]),
+                 (NvU64)pMapParams->length);
+
         // Create a mapping of BAR0
         rmStatus = osMapGPU(pGpu,
                             privLevel,
@@ -687,6 +730,10 @@ memMap_IMPL
                             pMapParams->protect,
                             pMapParams->ppCpuVirtAddr,
                             &priv);
+
+        MAPTRACE("memMap REGMEM: osMapGPU status=0x%x cpuVA=" NvP64_fmt "\n",
+                 rmStatus, *(pMapParams->ppCpuVirtAddr));
+
         if (rmStatus != NV_OK)
             return rmStatus;
 
@@ -725,6 +772,34 @@ memMap_IMPL
     }
 
     return rmStatus;
+}
+
+NV_STATUS
+memMap_IMPL
+(
+    Memory *pMemory,
+    CALL_CONTEXT *pCallContext,
+    RS_CPU_MAP_PARAMS *pMapParams,
+    RsCpuMapping *pCpuMapping
+)
+{
+    NV_STATUS status;
+
+    MAPTRACE("memMap_IMPL enter hClient=0x%x hMemory=0x%x offset=0x%llx "
+             "length=0x%llx flags=0x%x protect=0x%x bKernel=%d ctxPriv=%d\n",
+             pMapParams->hClient, pMapParams->hMemory,
+             (NvU64)pMapParams->offset, (NvU64)pMapParams->length,
+             pMapParams->flags, (NvU32)pMapParams->protect,
+             (int)pMapParams->bKernel, (int)pCallContext->secInfo.privLevel);
+
+    status = _memMapBody(pMemory, pCallContext, pMapParams, pCpuMapping);
+
+    MAPTRACE("memMap_IMPL exit status=0x%x (%s) cpuVA=" NvP64_fmt "\n",
+             status, nvstatusToString(status),
+             (pMapParams->ppCpuVirtAddr != NULL) ?
+                 *(pMapParams->ppCpuVirtAddr) : NvP64_NULL);
+
+    return status;
 }
 
 NV_STATUS

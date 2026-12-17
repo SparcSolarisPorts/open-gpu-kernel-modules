@@ -36,6 +36,54 @@
 #include <sys/fbio.h>
 
 /*
+ * MAPTRACE: diagnostics for the NV_ESC_RM_MAP_MEMORY / UNMAP_MEMORY path.
+ * Every line starts with "NVRM: MAPTRACE" so it can be pulled out of
+ * dmesg or /var/adm/messages.  Build with -DNV_MAPTRACE=0 to compile out.
+ */
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+/* nv_escape.h is not visible to this file; the values are ABI. */
+#ifndef NV_ESC_RM_MAP_MEMORY
+#define NV_ESC_RM_MAP_MEMORY    0x4E
+#endif
+#ifndef NV_ESC_RM_UNMAP_MEMORY
+#define NV_ESC_RM_UNMAP_MEMORY  0x4F
+#endif
+
+#if NV_MAPTRACE
+/*
+ * Prints the first 16 32-bit words of an ioctl payload.  For
+ * nv_ioctl_nvos33_parameters_with_fd on LP64 the status is the word at
+ * index 10, flags at 11 and the fd at 12.  The struct is not visible here,
+ * so the raw words are logged and escape.c logs the decoded fields.
+ */
+static void
+nvidia_maptrace_dump(const char *tag, unsigned int cmd, const void *buf,
+    size_t size)
+{
+    const NvU32 *w = buf;
+    size_t n = size / sizeof (NvU32);
+    NvU32 v[16];
+    size_t i;
+
+    if (n > 16)
+        n = 16;
+    for (i = 0; i < 16; i++)
+        v[i] = (i < n) ? w[i] : 0;
+
+    nv_printf(NV_DBG_ERRORS,
+        "NVRM: MAPTRACE ioctl %s cmd=0x%x size=%lu words="
+        "%08x %08x %08x %08x %08x %08x %08x %08x "
+        "%08x %08x %08x %08x %08x %08x %08x %08x\n",
+        tag, cmd, (unsigned long)size,
+        v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
+        v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15]);
+}
+#endif /* NV_MAPTRACE */
+
+/*
  * Fills ci[] with the attached, non-excluded GPUs.  Fails if the caller's
  * array cannot hold all of them.
  */
@@ -488,12 +536,39 @@ nvidia_ioctl(dev_t dev, int cmd, intptr_t arg, int mode, cred_t *credp,
         default:
         {
             NvBool status_code = (arg_cmd == NV_ESC_STATUS_CODE);
+#if NV_MAPTRACE
+            NvBool map_trace = (arg_cmd == NV_ESC_RM_MAP_MEMORY ||
+                arg_cmd == NV_ESC_RM_UNMAP_MEMORY);
+            NV_STATUS trace_rc;
+#endif
 
             /* This escape uses a GPU found by nv_get_adapter_state(). */
             if (status_code)
                 rw_enter(&nv_adapter_state_lock, RW_READER);
+#if NV_MAPTRACE
+            if (map_trace)
+            {
+                nv_printf(NV_DBG_ERRORS,
+                    "NVRM: MAPTRACE ioctl enter cmd=0x%x ctl=%d "
+                    "priv=%d\n", arg_cmd,
+                    (nv->flags & NV_FLAG_CONTROL) != 0,
+                    drv_priv(credp) == 0);
+                nvidia_maptrace_dump("in ", arg_cmd, arg_copy, arg_size);
+            }
+            trace_rc = rm_ioctl(sp, nv, &nvifp->nvfp, arg_cmd, arg_copy,
+                (NvU32)arg_size);
+            status = (trace_rc == NV_OK) ? 0 : EINVAL;
+            if (map_trace)
+            {
+                nv_printf(NV_DBG_ERRORS,
+                    "NVRM: MAPTRACE ioctl exit cmd=0x%x rm_ioctl=0x%x "
+                    "errno=%d\n", arg_cmd, (unsigned int)trace_rc, status);
+                nvidia_maptrace_dump("out", arg_cmd, arg_copy, arg_size);
+            }
+#else
             status = (rm_ioctl(sp, nv, &nvifp->nvfp, arg_cmd, arg_copy,
                 (NvU32)arg_size) == NV_OK) ? 0 : EINVAL;
+#endif
             if (status_code)
                 rw_exit(&nv_adapter_state_lock);
             break;

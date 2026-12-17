@@ -72,6 +72,23 @@
     }                                          \
 }
 
+/*
+ * MAPTRACE: diagnostics for the NV_ESC_RM_MAP_MEMORY path.  Build with
+ * -DNV_MAPTRACE=0 to compile it out.
+ */
+#ifndef NV_MAPTRACE
+#define NV_MAPTRACE 1
+#endif
+
+#ifndef MAPTRACE
+#if NV_MAPTRACE
+#define MAPTRACE(fmt, ...) \
+    NV_PRINTF(LEVEL_ERROR, "MAPTRACE " fmt, ##__VA_ARGS__)
+#else
+#define MAPTRACE(fmt, ...) do { } while (0)
+#endif
+#endif
+
 static NV_STATUS RmGetDeviceFd(NVOS54_PARAMETERS *pApi, NvS32 *pFd,
                                NvBool *pSkipDeviceRef)
 {
@@ -602,7 +619,20 @@ NV_STATUS RmIoctl(
 
             // Don't allow userspace to override the caching type
             pParms->flags = FLD_SET_DRF(OS33, _FLAGS, _CACHING_TYPE, _DEFAULT, pParms->flags);
+
+            MAPTRACE("escape MAP_MEMORY hClient=0x%x hDevice=0x%x "
+                     "hMemory=0x%x offset=0x%llx length=0x%llx flags=0x%x "
+                     "status_in=0x%x fd=%d privLevel=%d\n",
+                     pParms->hClient, pParms->hDevice, pParms->hMemory,
+                     (NvU64)pParms->offset, (NvU64)pParms->length,
+                     pParms->flags, pParms->status, (int)pApi->fd,
+                     (int)secInfo.privLevel);
+
             Nv04MapMemoryWithSecInfo(pParms, secInfo);
+
+            MAPTRACE("escape Nv04MapMemory status=0x%x pLinearAddress=0x%llx\n",
+                     pParms->status,
+                     (NvU64)(NvUPtr)NvP64_VALUE(pParms->pLinearAddress));
 
             if (pParms->status == NV_OK)
             {
@@ -612,6 +642,10 @@ NV_STATUS RmIoctl(
                                  pParms->offset,
                                  DRF_VAL(OS33, _FLAGS, _CACHING_TYPE, pParms->flags),
                                  pApi->fd);
+
+                MAPTRACE("escape rm_create_mmap_context status=0x%x\n",
+                         pParms->status);
+
                 if (pParms->status != NV_OK)
                 {
                     NVOS34_PARAMETERS params;
@@ -1015,6 +1049,12 @@ NV_STATUS RmIoctl(
 
     rmStatus = NV_OK;
 done:
+
+    if (rmStatus != NV_OK)
+    {
+        MAPTRACE("rm_ioctl: returning status=0x%x cmd=0x%x dataSize=%u\n",
+                 rmStatus, cmd, dataSize);
+    }
 
     return rmStatus;
 }
