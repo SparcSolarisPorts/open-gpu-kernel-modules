@@ -548,6 +548,26 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
         return (ENXIO);
     }
 
+#if defined(__sparc)
+    /*
+     * BAR0 is register space, and the GPU is little-endian.  User space
+     * stores native (big-endian) values to it: the usermode doorbell page
+     * (class 0xc461, NOTIFY_CHANNEL_PENDING) takes the work-submit token that
+     * RM wrote to the channel notifier with a native store and that Mesa copies
+     * with a plain 32-bit store.  Through the default DDI_NEVERSWAP_ACC mapping
+     * the GPU sees that token byte-reversed, finds no channel for it and drops
+     * it, so submitted work never runs.  The kernel maps the same BAR with
+     * DDI_STRUCTURE_LE_ACC (nv_sol_map_bar()); do the same here.
+     *
+     * Decided from the BAR the physical range was found in, which is the same
+     * BAR0 that IS_REG_OFFSET() tests.  The framebuffer BAR stays unswapped
+     * (pixel order, see above), and so does sysmem, which user space fills
+     * with already-converted little-endian words.
+     */
+    if (bar == NV_GPU_BAR_INDEX_REGS)
+        acc.devacc_attr_endian_flags = DDI_STRUCTURE_LE_ACC;
+#endif
+
     sema_p(&nvis->mmap_lock);
     if (!nvis->safe_to_mmap)
     {
@@ -559,10 +579,13 @@ nv_devmap_devmem(nv_illumos_file_private_t *nvifp, devmap_cookie_t dhp,
     sema_v(&nvis->mmap_lock);
 
     MAPTRACE("nv_devmap_devmem: setup bar=%u rnumber=%u roff=0x%llx "
-        "size=0x%llx dataorder=0x%x barCpu=0x%llx barSize=0x%llx\n",
+        "size=0x%llx dataorder=0x%x endian=0x%x isreg=%d barCpu=0x%llx "
+        "barSize=0x%llx\n",
         (unsigned int)bar, rnumber,
         (unsigned long long)(start - nv->bars[bar].cpu_address),
         (unsigned long long)size, (unsigned int)acc.devacc_attr_dataorder,
+        (unsigned int)acc.devacc_attr_endian_flags,
+        (int)IS_REG_OFFSET(nv, access_start, access_len),
         (unsigned long long)nv->bars[bar].cpu_address,
         (unsigned long long)nv->bars[bar].size);
 
