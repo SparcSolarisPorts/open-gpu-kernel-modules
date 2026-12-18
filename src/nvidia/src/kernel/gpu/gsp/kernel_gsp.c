@@ -970,9 +970,16 @@ _kgspRpcSwapRmAlloc(OBJRPC *pRpc, NvBool bToWire)
             return;
         }
 
-        case NV01_EVENT_KERNEL_CALLBACK_EX:
+        case NV01_EVENT:                    // 0x05
+        case NV01_EVENT_KERNEL_CALLBACK:    // 0x78
+        case NV01_EVENT_OS_EVENT:           // 0x79
+        case NV01_EVENT_KERNEL_CALLBACK_EX: // 0x7e
         {
-            // Four 32-bit handles and indexes, then the 64-bit callback pointer, which the
+            // All four event classes are allocated with the same NV0005_ALLOC_PARAMETERS.
+            // NV01_EVENT_OS_EVENT (0x79) is what usermode clients use; without this case its
+            // parameters were forwarded big-endian and the GSP rejected every event alloc
+            // with NV_ERR_INVALID_OBJECT_HANDLE (0x33).
+            // Four 32-bit handles and indexes, then the 64-bit data pointer, which the
             // GSP only stores and hands back.
             NV0005_ALLOC_PARAMETERS *q = (NV0005_ALLOC_PARAMETERS *)pParams;
 
