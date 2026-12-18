@@ -569,6 +569,9 @@ void NV_API_CALL nv_post_event(
     nv_illumos_file_private_t *nvifp = nv_get_nvifp_from_nvfp(event->nvfp);
     nvidia_event_t *nvet;
 
+    MAPTRACE("nv_post_event: hObject=0x%x index=0x%x info32=0x%x info16=0x%x "
+        "data_valid=%d\n", handle, index, info32, info16, (int)data_valid);
+
     mutex_enter(&nvifp->fp_lock);
 
     if (data_valid)
