@@ -411,6 +411,24 @@ intrServiceNonStall_TU102
 
     bitVectorClrAll(pEngines);
 
+#if NVCPU_IS_BIG_ENDIAN
+    {
+        //
+        // A non-stall interrupt is what the GPU raises once it has consumed a
+        // GPFIFO entry. Log the first few so a silent fence shows whether the
+        // GPU ever answered the doorbell.
+        //
+        static NvU32 nNonStallDiag;
+
+        if (nNonStallDiag < 4)
+        {
+            nNonStallDiag++;
+            NV_PRINTF(LEVEL_ERROR, "BE diag: non-stall interrupt service #%u\n",
+                      nNonStallDiag);
+        }
+    }
+#endif
+
     if (!API_GPU_ATTACHED_SANITY_CHECK(pGpu))
     {
         return NV_ERR_GPU_IS_LOST;

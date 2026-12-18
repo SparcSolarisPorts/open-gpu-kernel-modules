@@ -4059,6 +4059,28 @@ kfifoUpdateUsermodeDoorbell_IMPL
 )
 {
     const NvU32 workSubmitOffset = NVC361_NOTIFY_CHANNEL_PENDING;
+
+#if NVCPU_IS_BIG_ENDIAN
+    {
+        //
+        // The doorbell write is the only thing that tells the GPU the GPFIFO has
+        // moved. Log the first few so a silent fence can be pinned to the write
+        // that never happened or the write the GPU ignored.
+        //
+        static NvU32 nDoorbellDiag;
+
+        if (nDoorbellDiag < 4)
+        {
+            nDoorbellDiag++;
+            NV_PRINTF(LEVEL_ERROR,
+                      "BE diag: doorbell token 0x%08x offset 0x%x vfMap %d bar1 %d\n",
+                      workSubmitToken, workSubmitOffset + pKernelFifo->vfPageOffset,
+                      (int)(pKernelFifo->pMmioVfMap != NULL),
+                      (int)pKernelFifo->bUseBar1Doorbell);
+        }
+    }
+#endif
+
     osFlushCpuWriteCombineBuffer();
 
     //
