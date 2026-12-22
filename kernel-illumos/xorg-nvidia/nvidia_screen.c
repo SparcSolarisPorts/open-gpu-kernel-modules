@@ -6,12 +6,29 @@
 #include "fb.h"
 #include "micmap.h"
 #include "shadow.h"
+#include <X11/extensions/dpmsconst.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
+
+/*
+ * DPMS hook. X calls this for the screen saver and for xset dpms. Everything
+ * but "on" (standby, suspend, off) puts the monitor to sleep; X keeps drawing
+ * into the shadow, so the picture is back as soon as the display wakes.
+ */
+static void
+NVIDIADPMSSet(ScrnInfoPtr pScrn, int mode, int flags)
+{
+    NVIDIAPtr pNv = NVIDIAP(pScrn);
+
+    if (!pScrn->vtSema || pNv == NULL)
+        return;
+
+    (void) NVIDIASetDpms(pNv, mode == DPMSModeOn);
+}
 
 /*
  * CloseScreen wrapper
@@ -23,6 +40,10 @@ NVIDIACloseScreen(ScreenPtr pScreen)
     NVIDIAPtr pNv = NVIDIAP(pScrn);
 
     Bool ret;
+
+    /* Do not leave the monitor asleep when X exits while blanked. */
+    if (pScrn->vtSema)
+        (void) NVIDIASetDpms(pNv, TRUE);
 
     if (pNv->fb) {
         NVIDIAUnmapFramebuffer(pScrn);
@@ -209,6 +230,10 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
     if (!miCreateDefColormap(pScreen)) {
         return FALSE;
     }
+
+    /* Screen saver / "xset dpms" support; wraps CloseScreen, so before ours. */
+    pScrn->vtSema = TRUE;
+    xf86DPMSInit(pScreen, NVIDIADPMSSet, 0);
 
     /* Wrap CloseScreen */
     pNv->CloseScreen = pScreen->CloseScreen;

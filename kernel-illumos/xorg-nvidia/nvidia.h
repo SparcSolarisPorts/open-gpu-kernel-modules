@@ -95,6 +95,8 @@ Bool NVIDIAAllocDevice(NVIDIAPtr pNv);
 Bool NVIDIAQueryDisp(NVIDIAPtr pNv);
 /* Logs every connector/dpy and picks pNv->selected_dpy (wanted 0 = boot dpy). */
 void NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted);
+/* DPMS: on = TRUE wakes the selected display, FALSE puts it to sleep. */
+Bool NVIDIASetDpms(NVIDIAPtr pNv, Bool on);
 Bool NVIDIAGrabOwnership(NVIDIAPtr pNv);
 void NVIDIAReleaseOwnership(NVIDIAPtr pNv);
 Bool NVIDIARegisterSurface(NVIDIAPtr pNv);

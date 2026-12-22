@@ -268,6 +268,39 @@ NVIDIAReleaseOwnership(NVIDIAPtr pNv)
 }
 
 /*
+ * Power the selected display on or off (DPMS). NVKMS puts a DisplayPort sink
+ * into its low-power state (nvDPDeviceSetPowerState) or sends the monitor
+ * power request for other connectors; the head keeps scanning out. Without
+ * this X only paints the screen black and the monitor stays awake.
+ */
+Bool
+NVIDIASetDpms(NVIDIAPtr pNv, Bool on)
+{
+    struct NvKmsSetDpyAttributeParams p;
+
+    if (pNv->selected_dpy == 0)
+        return FALSE;
+
+    memset(&p, 0, sizeof(p));
+    p.request.deviceHandle = pNv->device_handle;
+    p.request.dispHandle = pNv->disp_handle;
+    p.request.dpyId = nvNvU32ToDpyId(pNv->selected_dpy);
+    p.request.attribute = NV_KMS_DPY_ATTRIBUTE_DPMS;
+    p.request.value = on ? NV_KMS_DPY_ATTRIBUTE_DPMS_ON :
+                           NV_KMS_DPY_ATTRIBUTE_DPMS_OFF;
+
+    if (nvkms_call(pNv->fd, NVKMS_IOCTL_SET_DPY_ATTRIBUTE, &p, sizeof(p)) != 0) {
+        xf86Msg(X_ERROR, "NVIDIA: DPMS %s on dpy 0x%08x failed: errno %d (%s)\n",
+                on ? "on" : "off", pNv->selected_dpy, errno, strerror(errno));
+        return FALSE;
+    }
+
+    xf86Msg(X_INFO, "NVIDIA: DPMS %s on dpy 0x%08x\n", on ? "on" : "off",
+            pNv->selected_dpy);
+    return TRUE;
+}
+
+/*
  * Register the vidmem buffer (exported to rmfb.export_fd) as a surface.
  */
 Bool
