@@ -491,6 +491,17 @@ NVIDIAPreInit(ScrnInfoPtr pScrn, int flags)
         xf86SetDpi(pScrn, 0, 0);
     }
 
+    /*
+     * Create one RandR 1.2 CRTC and one output for the selected NVKMS dpy.
+     * From this point mode changes and per-output DPMS are routed through the
+     * xf86Crtc/xf86Output callbacks in nvidia_mode.c.
+     */
+    if (!NVIDIARandRPreInit(pScrn)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "RandR CRTC/output initialization failed\n");
+        return FALSE;
+    }
+
     if (!xf86LoadSubModule(pScrn, "fb")) {
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Cannot load fb module\n");
         return FALSE;
@@ -536,7 +547,12 @@ NVIDIAValidMode(ScrnInfoPtr pScrn, DisplayModePtr mode, Bool verbose, int flags)
 Bool
 NVIDIASwitchMode(ScrnInfoPtr pScrn, DisplayModePtr mode)
 {
-    return NVIDIAModeInit(pScrn, mode);
+    NVIDIAPtr pNv = NVIDIAP(pScrn);
+
+    if (pNv->crtc == NULL)
+        return FALSE;
+
+    return xf86SetSingleMode(pScrn, mode, RR_Rotate_0);
 }
 
 /*
@@ -554,7 +570,22 @@ NVIDIAAdjustFrame(ScrnInfoPtr pScrn, int x, int y)
 Bool
 NVIDIAEnterVT(ScrnInfoPtr pScrn)
 {
-    return NVIDIAModeInit(pScrn, pScrn->currentMode);
+    NVIDIAPtr pNv = NVIDIAP(pScrn);
+
+    if (!pNv->owns_display && !NVIDIAGrabOwnership(pNv)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "Failed to reacquire NVKMS ownership on VT entry\n");
+        return FALSE;
+    }
+
+    pScrn->vtSema = TRUE;
+    if (!xf86SetDesiredModes(pScrn)) {
+        pScrn->vtSema = FALSE;
+        NVIDIAReleaseOwnership(pNv);
+        return FALSE;
+    }
+
+    return TRUE;
 }
 
 /*
@@ -563,5 +594,6 @@ NVIDIAEnterVT(ScrnInfoPtr pScrn)
 void
 NVIDIALeaveVT(ScrnInfoPtr pScrn)
 {
+    pScrn->vtSema = FALSE;
     NVIDIAModeRestore(pScrn);
 }

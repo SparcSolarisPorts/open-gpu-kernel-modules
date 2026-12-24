@@ -6,29 +6,12 @@
 #include "fb.h"
 #include "micmap.h"
 #include "shadow.h"
-#include <X11/extensions/dpmsconst.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
-
-/*
- * DPMS hook. X calls this for the screen saver and for xset dpms. Everything
- * but "on" (standby, suspend, off) puts the monitor to sleep; X keeps drawing
- * into the shadow, so the picture is back as soon as the display wakes.
- */
-static void
-NVIDIADPMSSet(ScrnInfoPtr pScrn, int mode, int flags)
-{
-    NVIDIAPtr pNv = NVIDIAP(pScrn);
-
-    if (!pScrn->vtSema || pNv == NULL)
-        return;
-
-    (void) NVIDIASetDpms(pNv, mode == DPMSModeOn);
-}
 
 /*
  * CloseScreen wrapper
@@ -41,16 +24,19 @@ NVIDIACloseScreen(ScreenPtr pScreen)
 
     Bool ret;
 
-    /* Do not leave the monitor asleep when X exits while blanked. */
-    if (pScrn->vtSema)
-        (void) NVIDIASetDpms(pNv, TRUE);
+    /* Do not leave the output asleep when X exits while blanked. */
+    if (pScrn->vtSema && pNv->selected_dpy != 0)
+        (void) NVIDIASetDpyDpms(pNv, pNv->selected_dpy, TRUE);
+
+    pScrn->vtSema = FALSE;
+    if (pNv->owns_display)
+        NVIDIAReleaseOwnership(pNv);
 
     if (pNv->fb) {
         NVIDIAUnmapFramebuffer(pScrn);
     }
 
     shadowRemove(pScreen, pScreen->GetScreenPixmap(pScreen));
-    pScrn->vtSema = FALSE;
     pScreen->CloseScreen = pNv->CloseScreen;
     ret = (*pScreen->CloseScreen)(pScreen);
 
@@ -168,12 +154,6 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
     /* Save current mode */
     NVIDIAModeSave(pScrn);
 
-    /* Set initial mode */
-    if (!NVIDIAModeInit(pScrn, pScrn->currentMode)) {
-        xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "Mode init failed\n");
-        return FALSE;
-    }
-
     /* Set up mipointer */
     miClearVisualTypes();
     if (!miSetVisualTypesAndMasks(pScrn->depth,
@@ -226,25 +206,48 @@ NVIDIAScreenInit(ScreenPtr pScreen, int argc, char **argv)
     /* Initialize software cursor */
     miDCInitialize(pScreen, xf86GetPointerScreenFuncs());
 
-    /* Initialize colormap */
-    if (!miCreateDefColormap(pScreen)) {
-        return FALSE;
+    /*
+     * Install RandR 1.2 CRTC/output support. xf86DPMSSet is Xorg's generic
+     * dispatcher: it invokes NVIDIAOutputFuncs.dpms for this output rather
+     * than a driver-specific screen-wide DPMS callback.
+     */
+    if (!xf86CrtcScreenInit(pScreen)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "xf86CrtcScreenInit failed\n");
+        goto fail_randr;
+    }
+    xf86DPMSInit(pScreen, xf86DPMSSet, 0);
+
+    pScrn->vtSema = TRUE;
+    if (!xf86SetDesiredModes(pScrn)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+                   "RandR initial mode set failed\n");
+        goto fail_randr;
     }
 
-    /* Screen saver / "xset dpms" support; wraps CloseScreen, so before ours. */
-    pScrn->vtSema = TRUE;
-    xf86DPMSInit(pScreen, NVIDIADPMSSet, 0);
+    /* Initialize colormap */
+    if (!miCreateDefColormap(pScreen)) {
+        goto fail_randr;
+    }
 
     /* Wrap CloseScreen */
     pNv->CloseScreen = pScreen->CloseScreen;
     pScreen->CloseScreen = NVIDIACloseScreen;
 
-    pScrn->vtSema = TRUE;
-
     xf86DrvMsg(pScrn->scrnIndex, X_INFO, "Screen initialized: %dx%d @ %dbpp\n",
                pScrn->virtualX, pScrn->virtualY, pScrn->bitsPerPixel);
 
     return TRUE;
+
+fail_randr:
+    pScrn->vtSema = FALSE;
+    if (pNv->owns_display)
+        NVIDIAReleaseOwnership(pNv);
+    if (pNv->fb != NULL)
+        NVIDIAUnmapFramebuffer(pScrn);
+    free(pNv->shadow);
+    pNv->shadow = NULL;
+    return FALSE;
 }
 
 /*

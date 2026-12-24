@@ -53,8 +53,10 @@ typedef struct {
     NvKmsSurfaceHandle surface_handle;
     Bool owns_display;               /* GRAB_OWNERSHIP succeeded */
 
-    /* Current mode */
+    /* Current mode and RandR 1.2 objects */
     DisplayModePtr current_mode;
+    xf86CrtcPtr crtc;
+    xf86OutputPtr output;
 
     /* Options */
     OptionInfoPtr options;
@@ -85,6 +87,7 @@ void NVIDIAUnmapFramebuffer(ScrnInfoPtr pScrn);
 
 /* nvidia_mode.c */
 Bool NVIDIAModeInit(ScrnInfoPtr pScrn, DisplayModePtr mode);
+Bool NVIDIARandRPreInit(ScrnInfoPtr pScrn);
 void NVIDIAModeSave(ScrnInfoPtr pScrn);
 void NVIDIAModeRestore(ScrnInfoPtr pScrn);
 
@@ -95,8 +98,8 @@ Bool NVIDIAAllocDevice(NVIDIAPtr pNv);
 Bool NVIDIAQueryDisp(NVIDIAPtr pNv);
 /* Logs every connector/dpy and picks pNv->selected_dpy (wanted 0 = boot dpy). */
 void NVIDIAEnumerateDpys(NVIDIAPtr pNv, int scrnIndex, NvU32 wanted);
-/* DPMS: on = TRUE wakes the selected display, FALSE puts it to sleep. */
-Bool NVIDIASetDpms(NVIDIAPtr pNv, Bool on);
+/* Sets DPMS on one RandR output's NVKMS display id. */
+Bool NVIDIASetDpyDpms(NVIDIAPtr pNv, NvU32 dpyId, Bool on);
 Bool NVIDIAGrabOwnership(NVIDIAPtr pNv);
 void NVIDIAReleaseOwnership(NVIDIAPtr pNv);
 Bool NVIDIARegisterSurface(NVIDIAPtr pNv);
