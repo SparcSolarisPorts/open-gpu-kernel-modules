@@ -96,7 +96,19 @@ NVIDIAOutputDetect(xf86OutputPtr output)
 static DisplayModePtr
 NVIDIAOutputGetModes(xf86OutputPtr output)
 {
-    return xf86DuplicateModes(output->scrn, output->scrn->modes);
+    DisplayModePtr mode = output->scrn->currentMode;
+
+    /*
+     * pScrn->modes is a circular legacy mode ring after xf86ValidateModes().
+     * xf86DuplicateModes() expects a NULL-terminated list, so passing the ring
+     * never terminates and eventually makes Xorg report "Out of memory".
+     * This driver has one fixed scanout surface and one CRTC; advertise the
+     * mode already selected by the legacy validation pass.
+     */
+    if (mode == NULL)
+        return NULL;
+
+    return xf86DuplicateMode(mode);
 }
 
 static void
