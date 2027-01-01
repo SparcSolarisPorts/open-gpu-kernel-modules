@@ -465,6 +465,7 @@ void    nv_sol_bar_register(nv_illumos_state_t *);
 void    nv_sol_bar_unregister(nv_illumos_state_t *);
 caddr_t nv_sol_map_bar(NvU64 start, NvU64 size, NvBool merging);
 void    nv_sol_unmap_bar(void *addr);
+NV_STATUS nv_sol_bar_peek32(void *base, NvU32 offset, NvU32 *value);
 int     nv_sol_bus_to_cpu(dev_info_t *, NvU64 bus, NvU64 size, NvU64 *cpu);
 
 /* nvidia_mmap.c: "reg" register set number of the BAR at a config offset. */

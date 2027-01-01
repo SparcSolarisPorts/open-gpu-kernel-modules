@@ -1265,12 +1265,33 @@ gpuVerifyExistence_IMPL
     OBJGPU *pGpu
 )
 {
-    NvU32 regVal = GPU_REG_RD32(pGpu, NV_PMC_BOOT_0);
+    NvU32 regVal;
+
+#if defined(NV_SUNOS) && defined(NV_SPARC64)
+    DEVICE_MAPPING *pMapping =
+        gpuGetDeviceMapping(pGpu, DEVICE_INDEX_GPU, 0);
+
+    if (os_safe_read_register_dword(pMapping->gpuNvAddr,
+            NV_PMC_BOOT_0, &regVal) != NV_OK)
+    {
+        regVal = GPU_REG_VALUE_INVALID;
+    }
+#else
+    regVal = GPU_REG_RD32(pGpu, NV_PMC_BOOT_0);
+#endif
 
     if (regVal != pGpu->chipId0)
     {
         osHandleGpuLost(pGpu, NV_TRUE);
+#if defined(NV_SUNOS) && defined(NV_SPARC64)
+        if (os_safe_read_register_dword(pMapping->gpuNvAddr,
+                NV_PMC_BOOT_0, &regVal) != NV_OK)
+        {
+            regVal = GPU_REG_VALUE_INVALID;
+        }
+#else
         regVal = GPU_REG_RD32(pGpu, NV_PMC_BOOT_0);
+#endif
         if (regVal != pGpu->chipId0)
         {
             return NV_ERR_GPU_IS_LOST;

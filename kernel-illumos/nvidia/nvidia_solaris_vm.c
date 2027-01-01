@@ -227,7 +227,9 @@ typedef struct nv_sol_bar_reg {
 
 typedef struct nv_sol_bar_map {
     struct nv_sol_bar_map  *next;
+    dev_info_t             *dip;
     caddr_t                 va;
+    NvU64                   size;
     ddi_acc_handle_t        handle;
 } nv_sol_bar_map_t;
 
@@ -341,7 +343,9 @@ nv_sol_map_bar(NvU64 start, NvU64 size, NvBool merging)
         return NULL;
 
     m = kmem_zalloc(sizeof (*m), KM_SLEEP);
+    m->dip = dip;
     m->va = va;
+    m->size = size;
     m->handle = handle;
     mutex_enter(&nv_sol_lock);
     m->next = nv_sol_maps;
@@ -349,6 +353,41 @@ nv_sol_map_bar(NvU64 start, NvU64 size, NvBool merging)
     mutex_exit(&nv_sol_lock);
 
     return va;
+}
+
+/*
+ * Read a BAR register through the parent nexus' cautious-access path.  Keep the
+ * registry lock held until the read completes so nv_sol_unmap_bar() cannot free
+ * the DDI mapping and access handle underneath it.
+ */
+NV_STATUS
+nv_sol_bar_peek32(void *base, NvU32 offset, NvU32 *value)
+{
+    nv_sol_bar_map_t *m;
+    int32_t result;
+    int rc = DDI_FAILURE;
+
+    if (base == NULL || value == NULL)
+        return NV_ERR_INVALID_ARGUMENT;
+
+    mutex_enter(&nv_sol_lock);
+    for (m = nv_sol_maps; m != NULL; m = m->next)
+    {
+        if (m->va == (caddr_t)base && m->size >= sizeof (result) &&
+            (NvU64)offset <= m->size - sizeof (result))
+        {
+            rc = ddi_peek32(m->dip,
+                (int32_t *)(void *)(m->va + offset), &result);
+            break;
+        }
+    }
+    mutex_exit(&nv_sol_lock);
+
+    if (rc != DDI_SUCCESS)
+        return NV_ERR_INVALID_ADDRESS;
+
+    *value = (NvU32)(uint32_t)result;
+    return NV_OK;
 }
 
 void

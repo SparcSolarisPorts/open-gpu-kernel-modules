@@ -599,6 +599,17 @@ void NV_API_CALL os_unmap_kernel_space(void *addr, NvU64 size_bytes)
 #endif
 }
 
+#if defined(NV_SOLARIS)
+NV_STATUS NV_API_CALL
+os_safe_read_register_dword(void *base, NvU32 offset, NvU32 *value)
+{
+    if (base == NULL || value == NULL)
+        return NV_ERR_INVALID_ARGUMENT;
+
+    return nv_sol_bar_peek32(base, offset, value);
+}
+#endif
+
 /* x86 caches are coherent with device DMA; there is nothing to flush. */
 NV_STATUS NV_API_CALL os_flush_cpu_cache_all(void)
 {

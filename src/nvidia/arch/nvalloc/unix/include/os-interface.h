@@ -110,6 +110,9 @@ NvBool      NV_API_CALL  os_pci_remove_supported          (void);
 void        NV_API_CALL  os_pci_remove                    (void *);
 void*       NV_API_CALL  os_map_kernel_space              (NvU64, NvU64, NvU32);
 void        NV_API_CALL  os_unmap_kernel_space            (void *, NvU64);
+#if defined(NV_SOLARIS) || (defined(NV_SUNOS) && defined(NV_SPARC64))
+NV_STATUS   NV_API_CALL  os_safe_read_register_dword       (void *, NvU32, NvU32 *);
+#endif
 NV_STATUS   NV_API_CALL  os_flush_cpu_cache_all           (void);
 NV_STATUS   NV_API_CALL  os_flush_user_cache              (void);
 void        NV_API_CALL  os_flush_cpu_write_combine_buffer(void);
