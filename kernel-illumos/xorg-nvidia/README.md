@@ -54,9 +54,11 @@ This produces `nvidia_drv.so`.
 ## Installation
 
 ```bash
-sudo cp nvidia_drv.so /usr/lib/xorg/modules/drivers/
-sudo chmod 755 /usr/lib/xorg/modules/drivers/nvidia_drv.so
+sudo gmake install
 ```
+
+This installs `nvidia_drv.so` in `/usr/lib/xorg/modules/drivers` by default.
+Set `XORG_DRIVER_DIR` to use a different Xorg module directory.
 
 ## Configuration
 

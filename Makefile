@@ -62,6 +62,13 @@ modules: $(nv_kernel_o) $(nv_modeset_kernel_o)
 .PHONY: modules_install
 modules_install:
 	$(MAKE) -C kernel-illumos install
+
+# Build the complete Solaris display stack from current sources. Building only
+# in kernel-illumos can relink an older nv-kernel.o or nv-modeset-kernel.o.
+.PHONY: solaris-display
+solaris-display: $(nv_kernel_o) $(nv_modeset_kernel_o)
+	$(MAKE) -C kernel-illumos ISA=$(if $(filter x86_64,$(TARGET_ARCH)),amd64,$(TARGET_ARCH)) all modeset
+	$(MAKE) -C kernel-illumos/xorg-nvidia
 else
 .PHONY: modules
 modules: $(nv_kernel_o_binary) $(nv_modeset_kernel_o_binary)
@@ -95,6 +102,7 @@ nvidia-modeset.clean:
 kernel-open.clean:
 ifeq ($(TARGET_OS),SunOS)
 	$(MAKE) -C kernel-illumos clean
+	$(MAKE) -C kernel-illumos/xorg-nvidia clean
 else
 	$(MAKE) -C kernel-open clean
 endif

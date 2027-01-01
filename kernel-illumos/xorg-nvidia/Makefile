@@ -33,15 +33,13 @@ $(DRIVER): $(OBJS)
 clean:
 	rm -f $(OBJS) $(DRIVER)
 
+# Installation
+XORG_DRIVER_DIR ?= /usr/lib/xorg/modules/drivers
+INSTALL ?= /usr/bin/ginstall
+DESTDIR ?=
+
 install: $(DRIVER)
-	@echo "To install:"
-	@echo "  sudo cp $(DRIVER) /usr/lib/xorg/modules/drivers/"
-	@echo "  sudo chmod 755 /usr/lib/xorg/modules/drivers/$(DRIVER)"
-	@echo ""
-	@echo "Then create /etc/X11/xorg.conf with:"
-	@echo '  Section "Device"'
-	@echo '      Identifier "NVIDIA GPU"'
-	@echo '      Driver "nvidia"'
-	@echo '  EndSection'
+	$(INSTALL) -d $(DESTDIR)$(XORG_DRIVER_DIR)
+	$(INSTALL) -m 0755 $(DRIVER) $(DESTDIR)$(XORG_DRIVER_DIR)/$(DRIVER)
 
 .PHONY: all clean install

@@ -67,12 +67,16 @@ one step at a time, and check each step's output.
 
    If `revert` cannot remove a mount, reboot and run `revert` again.
 
-2. Build. All three files must exist before you go on.
+2. Build the complete display stack from the repository root. This rebuilds
+   the OS-neutral RM and NVKMS objects before linking the Solaris modules, then
+   builds the Xorg driver. All four files must exist before you go on.
 
-       gmake
-       gmake modeset
-       D=$PWD/_out/SunOS_sparcv9
-       ls -l $D/nvidia.kmod $D/nvidia_modeset.kmod $D/nvidia.aliases
+       cd ~/git/open-gpu-kernel-modules
+       gmake solaris-display
+       D=$PWD/kernel-illumos/_out/SunOS_sparcv9
+       ls -l $PWD/src/nvidia/_out/SunOS_sparcv9/nv-kernel.o \
+           $D/nvidia.kmod $D/nvidia_modeset.kmod \
+           $PWD/kernel-illumos/xorg-nvidia/nvidia_drv.so
 
 3. Copy the modules and their `.conf` files.
 
@@ -104,12 +108,11 @@ one step at a time, and check each step's output.
    causes a deadlock in `rm_init_rm()`. The driver must be loaded manually after
    boot using `nvtest.sh`.
 
-6. Build and install the Xorg driver.
+6. Install the Xorg driver.
 
-       cd xorg-nvidia
-       gmake clean && gmake
-       sudo cp nvidia_drv.so /usr/lib/xorg/modules/drivers/
-       sudo chmod 755 /usr/lib/xorg/modules/drivers/nvidia_drv.so
+       cd ~/git/open-gpu-kernel-modules/kernel-illumos/xorg-nvidia
+       sudo gmake install
+       ls -l /usr/lib/xorg/modules/drivers/nvidia_drv.so
 
 7. Disable GDM auto-start (you'll start it manually after loading the driver).
 
